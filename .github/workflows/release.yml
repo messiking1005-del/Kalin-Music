@@ -53,6 +53,17 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Clean conflicting legacy files (runner only)
+        run: |
+          rm -rf app/src/debug app/src/foss app/src/gms app/src/fdroid app/src/release
+          rm -rf app/src/main/java app/src/main/cpp app/src/main/aidl app/src/main/kotlin/com/mochyy
+          find app/src/main/kotlin -mindepth 2 -maxdepth 2 -type d ! -name 'kalin' -exec rm -rf {} + 2>/dev/null || true
+          find app/src/main/res -mindepth 1 -maxdepth 1 -type d \( -name 'values-*' -o -name 'drawable-*' -o -name 'layout*' -o -name 'xml*' -o -name 'raw*' -o -name 'anim*' -o -name 'color*' -o -name 'menu*' \) -exec rm -rf {} + 2>/dev/null || true
+          find app/src/main/res/values -mindepth 1 -maxdepth 1 ! -name 'colors.xml' ! -name 'strings.xml' ! -name 'themes.xml' -exec rm -rf {} + 2>/dev/null || true
+          find app/src/main/res/drawable -mindepth 1 -maxdepth 1 ! -name 'ic_launcher_background.xml' ! -name 'ic_launcher_foreground.xml' ! -name 'img_cover_midnight.jpg' ! -name 'img_cover_prism.jpg' ! -name 'img_cover_velvet.jpg' ! -name 'img_hero_studio.jpg' ! -name 'img_kalin_logo.png' ! -name 'img_launcher_art.png' -exec rm -rf {} + 2>/dev/null || true
+          find app/src/main/res/mipmap-* -type f -name '*.webp' -delete 2>/dev/null || true
+          find app/src/main/res/mipmap-anydpi-v26 -mindepth 1 -maxdepth 1 ! -name 'ic_launcher.xml' ! -name 'ic_launcher_round.xml' -exec rm -rf {} + 2>/dev/null || true
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
