@@ -37,12 +37,12 @@ class AudioFxEngine {
     val state: StateFlow<AudioFxState> = _state.asStateFlow()
 
     val reverbNames = listOf(
-        "Off",
-        "Small Room",
-        "Medium Room",
-        "Large Room",
-        "Medium Hall",
-        "Plate",
+        "Desactivado",
+        "Cuarto pequeño",
+        "Sala mediana",
+        "Sala grande",
+        "Auditorio",
+        "Estudio (Plate)",
     )
 
     fun attachToSession(audioSessionId: Int) {

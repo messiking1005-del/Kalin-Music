@@ -44,13 +44,13 @@ object LrclibClient {
                 }
                 try {
                     if (conn.responseCode !in 200..299) {
-                        error("Lyrics lookup returned HTTP ${conn.responseCode}")
+                        error("La búsqueda de letras devolvió HTTP ${conn.responseCode}")
                     }
                     val body = conn.inputStream.bufferedReader().use { it.readText() }
                     val records = json.decodeFromString<List<LrclibRecord>>(body)
                     val match = records.firstOrNull { !it.syncedLyrics.isNullOrBlank() }
                         ?: records.firstOrNull { !it.plainLyrics.isNullOrBlank() }
-                        ?: error("No matching lyrics found on LRCLib")
+                        ?: error("No se encontraron letras en LRCLib")
 
                     val content = match.syncedLyrics?.takeIf { it.isNotBlank() }
                         ?: match.plainLyrics.orEmpty()

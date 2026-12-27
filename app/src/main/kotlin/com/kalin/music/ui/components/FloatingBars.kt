@@ -1,11 +1,13 @@
 package com.kalin.music.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -55,7 +58,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kalin.music.playback.PlaybackUiState
-import com.kalin.music.ui.theme.RoseLike
+import com.kalin.music.ui.theme.ElectricCyan
+import com.kalin.music.ui.theme.FrostedBorder
+import com.kalin.music.ui.theme.FrostedGlassPill
+import com.kalin.music.ui.theme.NeonAqua
+import com.kalin.music.ui.theme.NeonPurple
+import com.kalin.music.ui.theme.NeonPurpleGlow
+import com.kalin.music.ui.theme.PlayerCoreNavy
 
 enum class TopTab(
     val route: String,
@@ -63,10 +72,10 @@ enum class TopTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 ) {
-    HOME("home", "Home", Icons.Rounded.Home, Icons.Outlined.Home),
-    SEARCH("search", "Search", Icons.Rounded.Search, Icons.Outlined.Search),
-    LIBRARY("library", "Library", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic),
-    SETTINGS("settings", "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings),
+    HOME("home", "Inicio", Icons.Rounded.Home, Icons.Outlined.Home),
+    SEARCH("search", "Buscar", Icons.Rounded.Search, Icons.Outlined.Search),
+    LIBRARY("library", "Biblioteca", Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic),
+    SETTINGS("settings", "Ajustes", Icons.Rounded.Settings, Icons.Outlined.Settings),
 }
 
 @Composable
@@ -78,26 +87,43 @@ fun FloatingMiniPlayer(
     modifier: Modifier = Modifier,
 ) {
     val song = playback.currentSong ?: return
-    val accent = Color(song.accentHex)
     val progress = if (playback.durationMs > 0L) {
         (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
+    val playInteraction = remember { MutableInteractionSource() }
+    val playPressed by playInteraction.collectIsPressedAsState()
+    val playScale by animateFloatAsState(
+        targetValue = if (playPressed) 0.86f else 1f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
+        label = "mini_play_scale",
+    )
+
+    val heartScale by animateFloatAsState(
+        targetValue = if (song.liked) 1.15f else 1f,
+        animationSpec = spring(dampingRatio = 0.4f, stiffness = 520f),
+        label = "mini_heart_scale",
+    )
+
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+        shape = RoundedCornerShape(24.dp),
+        color = Color(0x52053D4A),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .shadow(20.dp, RoundedCornerShape(22.dp), ambientColor = com.kalin.music.ui.theme.ElectricCyan, spotColor = com.kalin.music.ui.theme.ElectricCyan)
+            .shadow(18.dp, RoundedCornerShape(24.dp), ambientColor = Color(0xFF03232A), spotColor = ElectricCyan)
             .border(
                 width = 1.2.dp,
                 brush = Brush.horizontalGradient(
-                    listOf(com.kalin.music.ui.theme.NeonAqua.copy(alpha = 0.72f), com.kalin.music.ui.theme.CobaltNeon.copy(alpha = 0.55f), com.kalin.music.ui.theme.NeonAqua.copy(alpha = 0.4f))
+                    listOf(
+                        FrostedBorder.copy(alpha = 0.8f),
+                        Color.White.copy(alpha = 0.35f),
+                        FrostedBorder.copy(alpha = 0.8f),
+                    )
                 ),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(24.dp),
             )
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onExpand)
             .testTag("mini_player_bar"),
     ) {
@@ -106,7 +132,7 @@ fun FloatingMiniPlayer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(64.dp)
-                    .padding(start = 10.dp, end = 6.dp),
+                    .padding(start = 10.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ArtworkImage(
@@ -116,22 +142,22 @@ fun FloatingMiniPlayer(
                     cornerRadius = 14.dp,
                     modifier = Modifier
                         .size(46.dp)
-                        .border(1.dp, com.kalin.music.ui.theme.NeonAqua.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
+                        .border(1.dp, FrostedBorder.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     GlowingOutlinedText(
                         text = song.title,
                         style = MaterialTheme.typography.titleMedium,
-                        fillColor = com.kalin.music.ui.theme.ChromeSilver,
-                        glowColor = com.kalin.music.ui.theme.ElectricCyan,
-                        strokeWidthDp = 1.1.dp,
-                        glowRadius = 9f,
+                        fillColor = Color.White,
+                        glowColor = ElectricCyan,
+                        strokeWidthDp = 1.2.dp,
+                        glowRadius = 8f,
                     )
                     Text(
                         text = song.artist,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFFD9F7FA),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -142,30 +168,35 @@ fun FloatingMiniPlayer(
                 ) {
                     Icon(
                         imageVector = if (song.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = if (song.liked) "Unlike song" else "Like song",
-                        tint = if (song.liked) RoseLike else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(21.dp),
+                        contentDescription = if (song.liked) "Quitar de favoritos" else "Agregar a favoritos",
+                        tint = if (song.liked) Color.White else Color(0xFFD5F3F7),
+                        modifier = Modifier.size(22.dp).scale(heartScale),
                     )
                 }
-                IconButton(
-                    onClick = onTogglePlay,
-                    modifier = Modifier.testTag("mini_player_play_pause"),
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .scale(playScale)
+                        .clickable(interactionSource = playInteraction, indication = null, onClick = onTogglePlay)
+                        .testTag("mini_player_play_pause"),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .shadow(10.dp, CircleShape, spotColor = com.kalin.music.ui.theme.NeonAqua)
+                            .size(40.dp)
+                            .shadow(10.dp, CircleShape, spotColor = NeonPurple)
                             .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(com.kalin.music.ui.theme.NeonAqua, com.kalin.music.ui.theme.CobaltNeon)
-                                )
+                            .background(PlayerCoreNavy)
+                            .border(
+                                2.2.dp,
+                                Brush.sweepGradient(listOf(NeonPurpleGlow, NeonAqua, NeonPurple, NeonPurpleGlow)),
+                                CircleShape,
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (playback.isPlaying) "Pause" else "Play",
+                            contentDescription = if (playback.isPlaying) "Pausar" else "Reproducir",
                             tint = Color.White,
                             modifier = Modifier.size(22.dp),
                         )
@@ -174,8 +205,8 @@ fun FloatingMiniPlayer(
             }
             LinearProgressIndicator(
                 progress = { progress },
-                color = com.kalin.music.ui.theme.NeonAqua,
-                trackColor = Color.White.copy(alpha = 0.08f),
+                color = NeonAqua,
+                trackColor = Color.White.copy(alpha = 0.16f),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.5.dp),
@@ -185,8 +216,7 @@ fun FloatingMiniPlayer(
 }
 
 /**
- * Floating 64dp stadium pill navigation bar inspired by Mochy Music's AppNavigation.kt,
- * with explicit WindowInsets.navigationBars handling for edge-to-edge safety.
+ * Barra inferior flotante tipo cápsula de vidrio esmerilado con pestañas animadas en español latino.
  */
 @Composable
 fun FloatingPillNavBar(
@@ -203,18 +233,18 @@ fun FloatingPillNavBar(
     ) {
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
+            color = FrostedGlassPill,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
-                .shadow(20.dp, CircleShape, ambientColor = com.kalin.music.ui.theme.CobaltNeon, spotColor = com.kalin.music.ui.theme.ElectricCyan)
+                .shadow(18.dp, CircleShape, ambientColor = Color(0xFF032128), spotColor = ElectricCyan)
                 .border(
                     1.2.dp,
                     Brush.horizontalGradient(
                         listOf(
-                            com.kalin.music.ui.theme.NeonAqua.copy(alpha = 0.65f),
-                            com.kalin.music.ui.theme.CobaltNeon.copy(alpha = 0.45f),
-                            com.kalin.music.ui.theme.NeonAqua.copy(alpha = 0.65f),
+                            FrostedBorder.copy(alpha = 0.72f),
+                            Color.White.copy(alpha = 0.35f),
+                            FrostedBorder.copy(alpha = 0.72f),
                         )
                     ),
                     CircleShape,
@@ -229,18 +259,25 @@ fun FloatingPillNavBar(
             ) {
                 TopTab.entries.forEach { tab ->
                     val selected = tab == selectedTab
+                    val interaction = remember { MutableInteractionSource() }
+                    val pressed by interaction.collectIsPressedAsState()
                     val pillColor by animateColorAsState(
-                        targetValue = if (selected) {
-                            com.kalin.music.ui.theme.ElectricCyan.copy(alpha = 0.24f)
-                        } else Color.Transparent,
+                        targetValue = if (selected) Color(0x42FFFFFF) else Color.Transparent,
                         animationSpec = spring(),
                         label = "tab_pill",
                     )
                     val iconTint by animateColorAsState(
-                        targetValue = if (selected) {
-                            com.kalin.music.ui.theme.NeonAqua
-                        } else MaterialTheme.colorScheme.onSurfaceVariant,
+                        targetValue = if (selected) Color.White else Color(0xCCD5F3F7),
                         label = "tab_tint",
+                    )
+                    val itemScale by animateFloatAsState(
+                        targetValue = when {
+                            pressed -> 0.88f
+                            selected -> 1.04f
+                            else -> 1f
+                        },
+                        animationSpec = spring(dampingRatio = 0.5f, stiffness = 480f),
+                        label = "tab_scale",
                     )
 
                     Box(
@@ -248,17 +285,18 @@ fun FloatingPillNavBar(
                             .weight(1f)
                             .fillMaxHeight()
                             .padding(vertical = 8.dp, horizontal = 4.dp)
+                            .scale(itemScale)
                             .clip(CircleShape)
                             .background(pillColor)
                             .then(
                                 if (selected) Modifier.border(
                                     1.dp,
-                                    com.kalin.music.ui.theme.NeonAqua.copy(alpha = 0.45f),
+                                    FrostedBorder.copy(alpha = 0.75f),
                                     CircleShape,
                                 ) else Modifier
                             )
                             .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
+                                interactionSource = interaction,
                                 indication = null,
                                 onClick = { onSelectTab(tab) },
                             )
@@ -273,13 +311,10 @@ fun FloatingPillNavBar(
                                 modifier = Modifier.size(22.dp),
                             )
                             if (selected) {
-                                GlowingOutlinedText(
+                                Text(
                                     text = tab.label,
                                     style = MaterialTheme.typography.labelSmall,
-                                    fillColor = com.kalin.music.ui.theme.ChromeSilver,
-                                    glowColor = com.kalin.music.ui.theme.ElectricCyan,
-                                    strokeWidthDp = 0.9.dp,
-                                    glowRadius = 7f,
+                                    color = Color.White,
                                 )
                             }
                         }

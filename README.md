@@ -12,8 +12,9 @@ Kalin Music 503 is a free, open-source music player for Android (GPL-3.0) with n
 - **Local Music Import** — Scan and import MP3, FLAC, M4A, OPUS, and WAV audio files directly from your device via Android `MediaStore` (with runtime audio permission flow).
 - **Synced Lyrics & LRCLib** — Auto-scrolling time-synced LRC lyrics, tap-to-seek lines, per-track timing offset (`-0.25s / +0.25s`), font size slider, and live online lookup via [LRCLib](https://lrclib.net).
 - **Playlists & Library** — Room-backed library with Songs, Playlists, Albums, Artists, and Liked views, full playlist create/edit/delete/reorder CRUD, sorting, and search history.
-- **Audio Lab & 5-Band Equalizer** — Android platform `Equalizer`, `BassBoost`, `LoudnessEnhancer`, and `PresetReverb` attached to the active playback session, built-in and custom saveable presets, plus speed & pitch sliders.
-- **Obsidian & OLED Themes** — Obsidian Dark, Pure OLED Black, and Follow System themes with optional dynamic track accent colors.
+- **Online Search & Streaming (No Login)** — Browse trending charts and search full-length free audio tracks via [Audius](https://audius.co) API v1, with zero accounts or API keys required.
+- **Audio Lab & 5-Band Equalizer** — Android platform `Equalizer`, `BassBoost`, `LoudnessEnhancer`, and `PresetReverb` attached to the active playback session, built-in and custom saveable presets, skip silence, crossfade envelope, plus speed & pitch sliders.
+- **Obsidian, OLED & Ambient Glow Themes** — Obsidian Dark, Pure OLED Black, and Follow System themes with dynamic track accents, adjustable ambient glow intensity, subtle black text outline toggle, keep-screen-on, vinyl default, and CSV library export.
 
 ## Credits & Upstream Projects
 
@@ -30,10 +31,11 @@ Every fork and rename must keep attribution to Mochy Music and its upstream auth
 | [ArchiveTune](https://github.com/rukamori/ArchiveTune) | [Rukamori](https://github.com/rukamori) | Design and inspiration |
 | [AutoEq](https://autoeq.app) |  | Equalizer inspiration |
 | [LRCLib](https://github.com/tranxuanthang/lrclib) | [tranxuanthang](https://github.com/tranxuanthang) | Time-synced lyrics API |
+| [Audius](https://audius.co) | Audius | Free, no-login open streaming & search catalog |
 
 ## What Was Omitted / Simplified
 
-- Remote streaming providers (`innertubex`, `:modules:*`, `:providers:*`), Google Drive/Dropbox/OneDrive cloud backup, Discord Rich Presence, Android Auto, TV LAN link, native C++ USB DAC exclusive driver, and ShazamKit audio recognition were omitted because the imported repository snapshot was truncated and did not include those modules or credentials.
+- YouTube Music private stream scraping (`innertubex`, `:modules:*`, `:providers:*`), Google Drive/Dropbox/OneDrive cloud backup, Discord Rich Presence, Android Auto, TV LAN link, native C++ USB DAC exclusive driver, and ShazamKit audio recognition were omitted because the imported repository snapshot was truncated and did not include those modules or credentials.
 
 ## License
 

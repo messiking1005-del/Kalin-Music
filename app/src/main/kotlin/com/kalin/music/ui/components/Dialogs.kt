@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -30,17 +31,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.kalin.music.data.db.PlaylistWithSongs
 import com.kalin.music.data.db.SongEntity
+import com.kalin.music.ui.theme.AquaAbyss
+import com.kalin.music.ui.theme.NeonAqua
+
+private val DialogSurfaceColor = Color(0xF008424F)
 
 @Composable
 fun PlaylistEditorDialog(
     dialogTitle: String,
     initialName: String = "",
     initialDescription: String = "",
-    confirmLabel: String = "Save",
+    confirmLabel: String = "Guardar",
     onDismiss: () -> Unit,
     onConfirm: (String, String) -> Unit,
 ) {
@@ -48,14 +54,15 @@ fun PlaylistEditorDialog(
     var description by remember { mutableStateOf(initialDescription) }
 
     AlertDialog(
+        containerColor = DialogSurfaceColor,
         onDismissRequest = onDismiss,
-        title = { Text(dialogTitle, style = MaterialTheme.typography.titleLarge) },
+        title = { Text(dialogTitle, style = MaterialTheme.typography.titleLarge, color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Playlist name") },
+                    label = { Text("Nombre de la playlist") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -64,7 +71,7 @@ fun PlaylistEditorDialog(
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Description (optional)") },
+                    label = { Text("Descripción (opcional)") },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -74,13 +81,14 @@ fun PlaylistEditorDialog(
             Button(
                 onClick = { if (name.isNotBlank()) onConfirm(name.trim(), description.trim()) },
                 enabled = name.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = AquaAbyss),
                 modifier = Modifier.testTag("playlist_save_button"),
             ) {
                 Text(confirmLabel)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text("Cancelar", color = NeonAqua) }
         },
     )
 }
@@ -94,19 +102,20 @@ fun AddToPlaylistDialog(
     onCreateNew: () -> Unit,
 ) {
     AlertDialog(
+        containerColor = DialogSurfaceColor,
         onDismissRequest = onDismiss,
-        title = { Text("Add to playlist", style = MaterialTheme.typography.titleLarge) },
+        title = { Text("Agregar a playlist", style = MaterialTheme.typography.titleLarge, color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "${song.title} • ${song.artist}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFFD9F7FA),
                 )
                 Spacer(Modifier.height(6.dp))
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    color = Color(0x36FFFFFF),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
@@ -122,13 +131,13 @@ fun AddToPlaylistDialog(
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = NeonAqua,
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "New playlist",
+                            text = "Nueva playlist",
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = Color.White,
                         )
                     }
                 }
@@ -153,11 +162,11 @@ fun AddToPlaylistDialog(
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(pw.playlist.name, style = MaterialTheme.typography.titleMedium)
+                            Text(pw.playlist.name, style = MaterialTheme.typography.titleMedium, color = Color.White)
                             Text(
-                                "${pw.songs.size} track(s)",
+                                "${pw.songs.size} pista(s)",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = Color(0xFFD9F7FA),
                             )
                         }
                     }
@@ -165,7 +174,7 @@ fun AddToPlaylistDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
+            TextButton(onClick = onDismiss) { Text("Cerrar", color = NeonAqua) }
         },
     )
 }
@@ -178,25 +187,25 @@ fun SleepTimerDialog(
 ) {
     val options = listOf(0, 10, 15, 30, 45, 60)
     AlertDialog(
+        containerColor = DialogSurfaceColor,
         onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Rounded.Bedtime, contentDescription = null) },
-        title = { Text("Sleep timer") },
+        icon = { Icon(Icons.Rounded.Bedtime, contentDescription = null, tint = NeonAqua) },
+        title = { Text("Temporizador", color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = if (activeMinutes > 0) "Playback pauses in ~$activeMinutes min."
-                    else "Stop music automatically after a set time.",
+                    text = if (activeMinutes > 0) "La música se pausará en ~$activeMinutes min."
+                    else "Detén la música automáticamente después de cierto tiempo.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFFD9F7FA),
                 )
                 Spacer(Modifier.height(6.dp))
                 options.forEach { min ->
-                    val label = if (min == 0) "Off" else "$min minutes"
-                    val selected = activeMinutes == min || (min == 0 && activeMinutes == 0)
+                    val label = if (min == 0) "Desactivado" else "$min minutos"
+                    val selected = activeMinutes == min
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = if (selected) Color(0x4DFFFFFF) else Color(0x28FFFFFF),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
@@ -208,7 +217,7 @@ fun SleepTimerDialog(
                         Text(
                             text = label,
                             style = MaterialTheme.typography.titleMedium,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            color = if (selected) Color.White else Color(0xFFD9F7FA),
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                         )
                     }
@@ -216,7 +225,7 @@ fun SleepTimerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            TextButton(onClick = onDismiss) { Text("Listo", color = NeonAqua) }
         },
     )
 }
@@ -228,13 +237,14 @@ fun SaveEqPresetDialog(
 ) {
     var name by remember { mutableStateOf("") }
     AlertDialog(
+        containerColor = DialogSurfaceColor,
         onDismissRequest = onDismiss,
-        title = { Text("Save EQ preset") },
+        title = { Text("Guardar preajuste EQ", color = Color.White) },
         text = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Preset name") },
+                label = { Text("Nombre del preajuste") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -243,12 +253,13 @@ fun SaveEqPresetDialog(
             Button(
                 onClick = { if (name.isNotBlank()) onSave(name.trim()) },
                 enabled = name.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = AquaAbyss),
             ) {
-                Text("Save")
+                Text("Guardar")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text("Cancelar", color = NeonAqua) }
         },
     )
 }

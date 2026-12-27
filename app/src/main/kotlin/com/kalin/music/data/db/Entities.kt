@@ -116,19 +116,19 @@ data class EqPresetEntity(
 )
 
 enum class LibraryFilter(val label: String) {
-    SONGS("Songs"),
+    SONGS("Canciones"),
     PLAYLISTS("Playlists"),
-    ALBUMS("Albums"),
-    ARTISTS("Artists"),
-    LIKED("Liked"),
+    ALBUMS("Álbumes"),
+    ARTISTS("Artistas"),
+    LIKED("Favoritas"),
 }
 
 enum class SortOption(val label: String) {
-    TITLE("Title"),
-    ARTIST("Artist"),
-    RECENT("Recently Added"),
-    PLAYS("Most Played"),
-    DURATION("Duration"),
+    TITLE("Título"),
+    ARTIST("Artista"),
+    RECENT("Recientes"),
+    PLAYS("Más reproducidas"),
+    DURATION("Duración"),
 }
 
 enum class RepeatModeState {
@@ -136,7 +136,7 @@ enum class RepeatModeState {
 }
 
 enum class ThemeMode(val label: String) {
-    OBSIDIAN("Obsidian Dark"),
-    PURE_BLACK("OLED Black"),
-    SYSTEM("Follow System"),
+    OBSIDIAN("Turquesa Neón"),
+    PURE_BLACK("Turquesa Profundo"),
+    SYSTEM("Seguir sistema"),
 }

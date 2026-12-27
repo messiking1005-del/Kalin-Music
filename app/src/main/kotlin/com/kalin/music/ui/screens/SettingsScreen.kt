@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,29 +20,49 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.kalin.music.R
 import com.kalin.music.data.db.ThemeMode
 import com.kalin.music.data.prefs.UserSettings
+import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.formatBytes
+import com.kalin.music.ui.theme.AquaAbyss
+import com.kalin.music.ui.theme.ElectricCyan
+import com.kalin.music.ui.theme.FrostedBorder
+import com.kalin.music.ui.theme.FrostedGlass
+import com.kalin.music.ui.theme.NeonAqua
+import com.kalin.music.ui.theme.NeonPurple
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -51,26 +72,34 @@ fun SettingsScreen(
     samplesSizeBytes: Long,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetDynamicAccent: (Boolean) -> Unit,
-    onSetLoudnessNormalize: (Boolean) -> Unit,
-    onSetLyricsFontSize: (Float) -> Unit,
+    onSetAmbientGlowStrength: (Float) -> Unit,
+    onSetTextOutlineEnabled: (Boolean) -> Unit,
     onSetShowAudioBadges: (Boolean) -> Unit,
+    onSetSkipSilence: (Boolean) -> Unit,
+    onSetCrossfadeSeconds: (Int) -> Unit,
+    onSetLoudnessNormalize: (Boolean) -> Unit,
+    onSetDefaultSpeed: (Float) -> Unit,
+    onSetAutoplayQueue: (Boolean) -> Unit,
+    onSetKeepScreenOn: (Boolean) -> Unit,
+    onSetVinylModeDefault: (Boolean) -> Unit,
+    onSetLyricsFontSize: (Float) -> Unit,
+    onSetAutoFetchLyrics: (Boolean) -> Unit,
     onOpenEqualizer: () -> Unit,
+    onExportCsv: () -> Unit,
     onClearSearchHistory: () -> Unit,
     onClearLyricsCache: () -> Unit,
     contentBottomPadding: Dp,
 ) {
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = Color.White,
+        activeTrackColor = NeonAqua,
+        inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+    )
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF0A225A).copy(alpha = 0.65f),
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.background,
-                    )
-                )
-            ),
+            .background(Color.Transparent),
         contentPadding = PaddingValues(bottom = contentBottomPadding),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -81,166 +110,311 @@ fun SettingsScreen(
                     .statusBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
             ) {
-                com.kalin.music.ui.components.GlowingOutlinedText(
-                    text = "Settings",
+                GlowingOutlinedText(
+                    text = "Ajustes",
                     style = MaterialTheme.typography.headlineLarge,
-                    fillColor = com.kalin.music.ui.theme.ChromeSilver,
-                    glowColor = com.kalin.music.ui.theme.ElectricCyan,
-                    strokeWidthDp = 1.6.dp,
-                    glowRadius = 14f,
+                    fillColor = Color.White,
+                    glowColor = ElectricCyan,
+                    strokeWidthDp = 1.9.dp,
+                    glowRadius = 10f,
                 )
                 Text(
-                    text = "Appearance, audio playback, storage & open-source credits",
+                    text = "Personalización completa sin login • brillo, audio, letras y exportación",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFFD9F7FA),
                 )
             }
         }
 
-        // Appearance Card
+        // 1. Apariencia y brillo
         item {
-            SettingsCard(title = "Appearance", icon = Icons.Rounded.Palette) {
+            SettingsCard(title = "Apariencia y brillo", icon = Icons.Rounded.Palette) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeMode.entries.forEach { mode ->
+                        val label = when (mode) {
+                            ThemeMode.OBSIDIAN -> "Turquesa"
+                            ThemeMode.PURE_BLACK -> "Profundo"
+                            ThemeMode.SYSTEM -> "Sistema"
+                        }
+                        val selected = settings.themeMode == mode
                         FilterChip(
-                            selected = settings.themeMode == mode,
+                            selected = selected,
                             onClick = { onSetThemeMode(mode) },
-                            label = { Text(mode.label.replace(" Dark", "").replace("Follow ", "")) },
+                            label = { Text(label) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = Color.White,
+                                containerColor = Color(0x30FFFFFF),
+                                labelColor = Color.White,
+                                selectedContainerColor = Color.White,
+                                selectedLabelColor = AquaAbyss,
                             ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = FrostedBorder.copy(alpha = 0.45f),
+                                selectedBorderColor = Color.White,
+                            ),
+                            modifier = Modifier.testTag("theme_chip_${mode.name.lowercase()}"),
                         )
                     }
                 }
                 SettingsToggleRow(
-                    title = "Dynamic Track Accent",
-                    subtitle = "Tint buttons and player glow to each track's artwork",
+                    title = "Color dinámico por pista",
+                    subtitle = "Adapta pequeños detalles visuales al estilo de cada canción",
                     checked = settings.dynamicAccent,
                     onCheckedChange = onSetDynamicAccent,
                 )
+                Column {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Intensidad del brillo", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        Text(
+                            text = "${(settings.ambientGlowStrength * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = NeonAqua,
+                        )
+                    }
+                    Slider(
+                        value = settings.ambientGlowStrength,
+                        onValueChange = onSetAmbientGlowStrength,
+                        valueRange = 0f..1f,
+                        colors = sliderColors,
+                        modifier = Modifier.testTag("settings_glow_slider"),
+                    )
+                }
                 SettingsToggleRow(
-                    title = "Audio Format Badges",
-                    subtitle = "Show FLAC, WAV, MP3, and OPUS tags on track rows",
+                    title = "Borde negro sutil en texto",
+                    subtitle = "Agrega contorno oscuro fino alrededor de títulos y encabezados",
+                    checked = settings.textOutlineEnabled,
+                    onCheckedChange = onSetTextOutlineEnabled,
+                )
+                SettingsToggleRow(
+                    title = "Etiquetas de formato de audio",
+                    subtitle = "Muestra STREAM, FLAC, WAV, M4A, MP3 y OPUS en cada pista",
                     checked = settings.showAudioBadges,
                     onCheckedChange = onSetShowAudioBadges,
                 )
             }
         }
 
-        // Playback & Lyrics Card
+        // 2. Reproducción y audio
         item {
-            SettingsCard(title = "Playback & Lyrics", icon = Icons.Rounded.Equalizer) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onOpenEqualizer)
-                        .padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column {
-                        Text("Audio Lab & Equalizer", style = MaterialTheme.typography.titleMedium)
+            SettingsCard(title = "Reproducción y audio", icon = Icons.Rounded.GraphicEq) {
+                SettingsToggleRow(
+                    title = "Omitir silencios",
+                    subtitle = "Salta automáticamente pausas silenciosas en pistas y audios",
+                    checked = settings.skipSilence,
+                    onCheckedChange = onSetSkipSilence,
+                )
+                Column {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Transición suave (Crossfade)", style = MaterialTheme.typography.titleMedium, color = Color.White)
                         Text(
-                            "5-band EQ, Bass Boost, Reverb, Speed & Pitch",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = if (settings.crossfadeSeconds == 0) "Desactivado" else "${settings.crossfadeSeconds}s",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = NeonAqua,
                         )
                     }
-                    Text("Open", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        text = "Suaviza el volumen al iniciar y terminar cada pista",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFFD9F7FA),
+                    )
+                    Slider(
+                        value = settings.crossfadeSeconds.toFloat(),
+                        onValueChange = { onSetCrossfadeSeconds(it.toInt()) },
+                        valueRange = 0f..10f,
+                        steps = 9,
+                        colors = sliderColors,
+                        modifier = Modifier.testTag("settings_crossfade_slider"),
+                    )
                 }
                 SettingsToggleRow(
-                    title = "Loudness Normalization",
-                    subtitle = "Apply gentle gain boost for quieter tracks",
+                    title = "Normalizar volumen",
+                    subtitle = "Aplica un ligero realce para pistas con volumen bajo",
                     checked = settings.loudnessNormalize,
                     onCheckedChange = onSetLoudnessNormalize,
                 )
                 Column {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Synced Lyrics Font Size", style = MaterialTheme.typography.titleMedium)
-                        Text("${settings.lyricsFontSizeSp.toInt()} sp", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text("Velocidad por defecto", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        Text(
+                            text = String.format(Locale.US, "%.2fx", settings.defaultSpeed),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = NeonAqua,
+                        )
+                    }
+                    Slider(
+                        value = settings.defaultSpeed,
+                        onValueChange = {
+                            val snapped = (kotlin.math.round(it * 20f) / 20f).coerceIn(0.5f, 2.0f)
+                            onSetDefaultSpeed(snapped)
+                        },
+                        valueRange = 0.5f..2.0f,
+                        colors = sliderColors,
+                        modifier = Modifier.testTag("settings_speed_slider"),
+                    )
+                }
+                SettingsToggleRow(
+                    title = "Reproducción continua",
+                    subtitle = "Sigue reproduciendo automáticamente la siguiente canción",
+                    checked = settings.autoplayQueue,
+                    onCheckedChange = onSetAutoplayQueue,
+                )
+            }
+        }
+
+        // 3. Laboratorio de audio y DSP
+        item {
+            SettingsCard(title = "Laboratorio de audio", icon = Icons.Rounded.Equalizer) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenEqualizer)
+                        .padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Ecualizador de 5 bandas y efectos", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        Text(
+                            "Bandas EQ, refuerzo de bajos, volumen, reverberación, velocidad y tono",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFFD9F7FA),
+                        )
+                    }
+                    Text("Abrir", style = MaterialTheme.typography.labelLarge, color = NeonAqua)
+                }
+            }
+        }
+
+        // 4. Reproductor y letras
+        item {
+            SettingsCard(title = "Reproductor y letras", icon = Icons.Rounded.Lyrics) {
+                SettingsToggleRow(
+                    title = "Mantener pantalla encendida",
+                    subtitle = "Evita que se apague la pantalla mientras escuchas o lees letras",
+                    checked = settings.keepScreenOn,
+                    onCheckedChange = onSetKeepScreenOn,
+                )
+                SettingsToggleRow(
+                    title = "Vista vinilo por defecto",
+                    subtitle = "Abre el reproductor mostrando el disco girando",
+                    checked = settings.vinylModeDefault,
+                    onCheckedChange = onSetVinylModeDefault,
+                )
+                SettingsToggleRow(
+                    title = "Buscar letras automáticamente",
+                    subtitle = "Busca letras sincronizadas en LRCLib al iniciar cada pista",
+                    checked = settings.autoFetchLyrics,
+                    onCheckedChange = onSetAutoFetchLyrics,
+                )
+                Column {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Tamaño de letra sincronizada", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                        Text(
+                            text = "${settings.lyricsFontSizeSp.toInt()} sp",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = NeonAqua,
+                        )
                     }
                     Slider(
                         value = settings.lyricsFontSizeSp,
                         onValueChange = onSetLyricsFontSize,
                         valueRange = 16f..34f,
+                        colors = sliderColors,
+                        modifier = Modifier.testTag("settings_lyrics_size_slider"),
                     )
                 }
             }
         }
 
-        // Storage Card
+        // 5. Biblioteca, exportación y almacenamiento
         item {
-            SettingsCard(title = "Storage", icon = Icons.Rounded.Storage) {
+            SettingsCard(title = "Biblioteca y almacenamiento", icon = Icons.Rounded.Storage) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Library tracks", style = MaterialTheme.typography.bodyLarge)
-                    Text("$totalSongs", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text("Pistas en biblioteca", style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                    Text("$totalSongs", style = MaterialTheme.typography.labelMedium, color = NeonAqua)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Cached synced lyrics", style = MaterialTheme.typography.bodyLarge)
-                    Text("$lyricsCount", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text("Letras guardadas", style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                    Text("$lyricsCount", style = MaterialTheme.typography.labelMedium, color = NeonAqua)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Built-in audio samples", style = MaterialTheme.typography.bodyLarge)
-                    Text(formatBytes(samplesSizeBytes), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text("Muestras integradas", style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                    Text(formatBytes(samplesSizeBytes), style = MaterialTheme.typography.labelMedium, color = NeonAqua)
                 }
                 Spacer(Modifier.height(4.dp))
+                Button(
+                    onClick = onExportCsv,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = AquaAbyss,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.2.dp, NeonPurple.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+                        .testTag("settings_export_csv_button"),
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Exportar biblioteca CSV")
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = onClearSearchHistory, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = Color.White)
                         Spacer(Modifier.width(6.dp))
-                        Text("Search")
+                        Text("Historial", color = Color.White)
                     }
                     OutlinedButton(onClick = onClearLyricsCache, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = Color.White)
                         Spacer(Modifier.width(6.dp))
-                        Text("Lyrics")
+                        Text("Letras", color = Color.White)
                     }
                 }
             }
         }
 
-        // About & Mochy Credits Card (Honoring AGENTS.md Hard Rule 1 & Hard Rule 2)
+        // 6. Acerca de y créditos (Hard Rule 1 & Hard Rule 2 de AGENTS.md)
         item {
             SettingsCard(title = stringResource(R.string.credits_title), icon = Icons.Rounded.Info) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    coil3.compose.AsyncImage(
+                    AsyncImage(
                         model = R.drawable.img_kalin_logo,
-                        contentDescription = "Kalin Music 503 Emblem",
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        contentDescription = "Logo Kalin Music 503",
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .width(56.dp)
-                            .height(56.dp)
-                            .border(1.5.dp, com.kalin.music.ui.theme.NeonAqua, RoundedCornerShape(14.dp)),
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(1.5.dp, FrostedBorder, RoundedCornerShape(14.dp)),
                     )
                     Column {
-                        com.kalin.music.ui.components.GlowingOutlinedText(
+                        GlowingOutlinedText(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.titleLarge,
-                            fillColor = com.kalin.music.ui.theme.ChromeSilver,
-                            glowColor = com.kalin.music.ui.theme.ElectricCyan,
-                            strokeWidthDp = 1.2.dp,
-                            glowRadius = 11f,
+                            fillColor = Color.White,
+                            glowColor = ElectricCyan,
+                            strokeWidthDp = 1.4.dp,
+                            glowRadius = 9f,
                         )
                         Text(
-                            text = "v1.0.0 • GPL-3.0 • Zero ads",
+                            text = "v1.2.0 • GPL-3.0 • Sin anuncios • Sin login",
                             style = MaterialTheme.typography.labelMedium,
-                            color = com.kalin.music.ui.theme.NeonAqua,
+                            color = NeonAqua,
                         )
                     }
                 }
                 Text(
                     text = stringResource(R.string.credits_mochy_body),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = Color.White,
                 )
                 Text(
                     text = stringResource(R.string.credits_upstream_body),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFFD9F7FA),
                 )
             }
         }
@@ -250,24 +424,31 @@ fun SettingsScreen(
 @Composable
 private fun SettingsCard(
     title: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     content: @Composable () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        color = FrostedGlass,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)),
+            .border(1.dp, FrostedBorder.copy(alpha = 0.55f), RoundedCornerShape(24.dp)),
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text(title, style = MaterialTheme.typography.titleLarge)
+                Icon(icon, contentDescription = null, tint = Color.White)
+                GlowingOutlinedText(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fillColor = Color.White,
+                    glowColor = ElectricCyan,
+                    strokeWidthDp = 1.3.dp,
+                    glowRadius = 7f,
+                )
             }
             content()
         }
@@ -289,9 +470,19 @@ private fun SettingsToggleRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFD9F7FA))
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = NeonPurple,
+                uncheckedThumbColor = Color(0xFFD5F3F7),
+                uncheckedTrackColor = Color(0x45043540),
+                uncheckedBorderColor = FrostedBorder.copy(alpha = 0.5f),
+            ),
+        )
     }
 }

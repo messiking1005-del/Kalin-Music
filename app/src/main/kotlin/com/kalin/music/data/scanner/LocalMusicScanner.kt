@@ -14,13 +14,13 @@ import kotlinx.coroutines.withContext
 object LocalMusicScanner {
 
     private val accentPalette = listOf(
-        0xFF159DEEL,
-        0xFF0D62E4L,
-        0xFF3CC1E7L,
-        0xFF1759A2L,
-        0xFF3854B8L,
-        0xFF04249BL,
+        0xFF15D8D6L,
+        0xFF1198A6L,
+        0xFF22D3EEL,
+        0xFF0E6C7AL,
+        0xFFA855F7L,
         0xFF2DD4BFL,
+        0xFF0891B2L,
     )
 
     suspend fun scanDeviceAudio(context: Context): List<SongEntity> = withContext(Dispatchers.IO) {
@@ -55,11 +55,11 @@ object LocalMusicScanner {
 
                 while (cursor.moveToNext()) {
                     val mediaId = cursor.getLong(idCol)
-                    val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: "Untitled Track"
+                    val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: "Pista sin título"
                     val artistRaw = cursor.getString(artistCol)
-                    val artist = if (artistRaw.isNullOrBlank() || artistRaw == "<unknown>") "Unknown Artist" else artistRaw
+                    val artist = if (artistRaw.isNullOrBlank() || artistRaw == "<unknown>") "Artista desconocido" else artistRaw
                     val albumRaw = cursor.getString(albumCol)
-                    val album = if (albumRaw.isNullOrBlank() || albumRaw == "<unknown>") "Local Library" else albumRaw
+                    val album = if (albumRaw.isNullOrBlank() || albumRaw == "<unknown>") "Biblioteca local" else albumRaw
                     val albumId = cursor.getLong(albumIdCol)
                     val durationMs = cursor.getLong(durCol).coerceAtLeast(0L)
                     val mime = cursor.getString(mimeCol).orEmpty()

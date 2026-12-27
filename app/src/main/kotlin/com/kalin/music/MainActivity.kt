@@ -1,6 +1,8 @@
 package com.kalin.music
 
+import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -21,6 +23,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,13 +33,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kalin.music.data.db.SongEntity
 import com.kalin.music.ui.KalinViewModel
 import com.kalin.music.ui.components.AddToPlaylistDialog
+import com.kalin.music.ui.components.AnimatedAquaBackground
 import com.kalin.music.ui.components.FloatingMiniPlayer
 import com.kalin.music.ui.components.FloatingPillNavBar
+import com.kalin.music.ui.components.LocalGlowIntensity
+import com.kalin.music.ui.components.LocalTextOutlineEnabled
 import com.kalin.music.ui.components.PlaylistEditorDialog
 import com.kalin.music.ui.components.SleepTimerDialog
 import com.kalin.music.ui.components.TopTab
@@ -63,6 +71,9 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun KalinRoot(viewModel: KalinViewModel) {
+    val context = LocalContext.current
+    val activity = context as? ComponentActivity
+
     val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
     val likedSongs by viewModel.likedSongs.collectAsStateWithLifecycle()
     val recentSongs by viewModel.recentSongs.collectAsStateWithLifecycle()
@@ -76,6 +87,13 @@ private fun KalinRoot(viewModel: KalinViewModel) {
     val currentLyrics by viewModel.currentLyrics.collectAsStateWithLifecycle()
     val selectedMood by viewModel.selectedHomeMood.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val searchOnlineMode by viewModel.searchOnlineMode.collectAsStateWithLifecycle()
+    val onlineTrending by viewModel.onlineTrending.collectAsStateWithLifecycle()
+    val onlineSearchResults by viewModel.onlineSearchResults.collectAsStateWithLifecycle()
+    val isLoadingTrending by viewModel.isLoadingTrending.collectAsStateWithLifecycle()
+    val isSearchingOnline by viewModel.isSearchingOnline.collectAsStateWithLifecycle()
+    val onlineError by viewModel.onlineError.collectAsStateWithLifecycle()
+    val onlineSearchError by viewModel.onlineSearchError.collectAsStateWithLifecycle()
     val libraryFilter by viewModel.libraryFilter.collectAsStateWithLifecycle()
     val sortOption by viewModel.sortOption.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanningLocal.collectAsStateWithLifecycle()
@@ -91,6 +109,18 @@ private fun KalinRoot(viewModel: KalinViewModel) {
     var showSleepTimer by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // Aplicar preferencia de mantener pantalla encendida
+    DisposableEffect(activity, settings.keepScreenOn) {
+        if (settings.keepScreenOn) {
+            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.snackbarMessage.collect { msg ->
@@ -109,244 +139,295 @@ private fun KalinRoot(viewModel: KalinViewModel) {
     val bottomPadding = if (playback.currentSong != null) 182.dp else 108.dp
 
     KalinMusicTheme(themeMode = settings.themeMode, accentColor = accent) {
-        Scaffold(
-            snackbarHost = {
-                SnackbarHost(
-                    hostState = snackbarHostState,
-                    modifier = Modifier.padding(bottom = if (showPlayerSheet) 16.dp else 156.dp),
-                )
-            },
-        ) { _ ->
+        CompositionLocalProvider(
+            LocalGlowIntensity provides settings.ambientGlowStrength,
+            LocalTextOutlineEnabled provides settings.textOutlineEnabled,
+        ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                when {
-                    showEqualizer -> {
-                        EqualizerScreen(
-                            fxState = fxState,
-                            presets = eqPresets,
-                            reverbNames = viewModel.fxEngine.reverbNames,
-                            speed = playback.speed,
-                            pitch = playback.pitch,
-                            onBack = { showEqualizer = false },
-                            onToggleEnabled = viewModel::toggleEqEnabled,
-                            onSelectPreset = viewModel::applyEqPreset,
-                            onBandChange = viewModel::setEqBand,
-                            onBassBoostChange = viewModel::setBassBoost,
-                            onLoudnessChange = viewModel::setLoudnessGain,
-                            onReverbChange = viewModel::setReverbPreset,
-                            onSpeedChange = viewModel.playbackController::setPlaybackSpeed,
-                            onPitchChange = viewModel.playbackController::setPlaybackPitch,
-                            onSavePreset = viewModel::saveCustomEqPreset,
-                            onDeletePreset = viewModel::deleteCustomEqPreset,
-                            contentBottomPadding = bottomPadding,
-                        )
-                    }
+                // Fondo turquesa animado único y continuo detrás de TODAS las pantallas
+                AnimatedAquaBackground(themeMode = settings.themeMode)
 
-                    activePlaylistId != null -> {
-                        val pw = playlists.firstOrNull { it.playlist.id == activePlaylistId }
-                        if (pw != null) {
-                            val orderedSongs by viewModel.observePlaylistSongs(pw.playlist.id)
-                                .collectAsStateWithLifecycle(initialValue = pw.songs)
-                            PlaylistDetailScreen(
-                                playlist = pw.playlist,
-                                songs = orderedSongs,
-                                playback = playback,
-                                showAudioBadges = settings.showAudioBadges,
-                                onBack = { activePlaylistId = null },
-                                onPlaySong = viewModel::playSong,
-                                onPlayAll = viewModel::playAll,
-                                onToggleLike = viewModel::toggleLike,
-                                onPlayNext = viewModel::playNextInQueue,
-                                onAddToPlaylist = { pendingPlaylistSong = it },
-                                onEditPlaylist = { name, desc -> viewModel.updatePlaylist(pw.playlist.id, name, desc) },
-                                onDeletePlaylist = {
-                                    viewModel.deletePlaylist(pw.playlist.id)
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    snackbarHost = {
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier.padding(bottom = if (showPlayerSheet) 16.dp else 156.dp),
+                        )
+                    },
+                ) { _ ->
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        when {
+                            showEqualizer -> {
+                                EqualizerScreen(
+                                    fxState = fxState,
+                                    presets = eqPresets,
+                                    reverbNames = viewModel.fxEngine.reverbNames,
+                                    speed = playback.speed,
+                                    pitch = playback.pitch,
+                                    onBack = { showEqualizer = false },
+                                    onToggleEnabled = viewModel::toggleEqEnabled,
+                                    onSelectPreset = viewModel::applyEqPreset,
+                                    onBandChange = viewModel::setEqBand,
+                                    onBassBoostChange = viewModel::setBassBoost,
+                                    onLoudnessChange = viewModel::setLoudnessGain,
+                                    onReverbChange = viewModel::setReverbPreset,
+                                    onSpeedChange = viewModel.playbackController::setPlaybackSpeed,
+                                    onPitchChange = viewModel.playbackController::setPlaybackPitch,
+                                    onSavePreset = viewModel::saveCustomEqPreset,
+                                    onDeletePreset = viewModel::deleteCustomEqPreset,
+                                    contentBottomPadding = bottomPadding,
+                                )
+                            }
+
+                            activePlaylistId != null -> {
+                                val pw = playlists.firstOrNull { it.playlist.id == activePlaylistId }
+                                if (pw != null) {
+                                    val orderedSongs by viewModel.observePlaylistSongs(pw.playlist.id)
+                                        .collectAsStateWithLifecycle(initialValue = pw.songs)
+                                    PlaylistDetailScreen(
+                                        playlist = pw.playlist,
+                                        songs = orderedSongs,
+                                        playback = playback,
+                                        showAudioBadges = settings.showAudioBadges,
+                                        onBack = { activePlaylistId = null },
+                                        onPlaySong = viewModel::playSong,
+                                        onPlayAll = viewModel::playAll,
+                                        onToggleLike = viewModel::toggleLike,
+                                        onPlayNext = viewModel::playNextInQueue,
+                                        onAddToPlaylist = { pendingPlaylistSong = it },
+                                        onEditPlaylist = { name, desc -> viewModel.updatePlaylist(pw.playlist.id, name, desc) },
+                                        onDeletePlaylist = {
+                                            viewModel.deletePlaylist(pw.playlist.id)
+                                            activePlaylistId = null
+                                        },
+                                        onMoveSong = { from, to -> viewModel.moveSongInPlaylist(pw.playlist.id, from, to) },
+                                        onRemoveSong = { songId -> viewModel.removeSongFromPlaylist(pw.playlist.id, songId) },
+                                        contentBottomPadding = bottomPadding,
+                                    )
+                                } else {
                                     activePlaylistId = null
-                                },
-                                onMoveSong = { from, to -> viewModel.moveSongInPlaylist(pw.playlist.id, from, to) },
-                                onRemoveSong = { songId -> viewModel.removeSongFromPlaylist(pw.playlist.id, songId) },
-                                contentBottomPadding = bottomPadding,
-                            )
-                        } else {
-                            activePlaylistId = null
+                                }
+                            }
+
+                            else -> {
+                                if (currentTab != TopTab.HOME) {
+                                    BackHandler { currentTab = TopTab.HOME }
+                                }
+                                when (currentTab) {
+                                    TopTab.HOME -> HomeScreen(
+                                        allSongs = allSongs,
+                                        recentSongs = recentSongs,
+                                        onlineTrending = onlineTrending,
+                                        isLoadingTrending = isLoadingTrending,
+                                        onlineError = onlineError,
+                                        playlists = playlists,
+                                        selectedMood = selectedMood,
+                                        playback = playback,
+                                        showAudioBadges = settings.showAudioBadges,
+                                        onSelectMood = viewModel::setHomeMood,
+                                        onRetryTrending = { viewModel.refreshOnlineTrending() },
+                                        onOpenSearchOnline = {
+                                            viewModel.setSearchOnlineMode(true)
+                                            currentTab = TopTab.SEARCH
+                                        },
+                                        onPlaySong = viewModel::playSong,
+                                        onPlayAll = viewModel::playAll,
+                                        onToggleLike = viewModel::toggleLike,
+                                        onPlayNext = viewModel::playNextInQueue,
+                                        onAddToPlaylist = { pendingPlaylistSong = it },
+                                        onOpenPlaylist = { activePlaylistId = it },
+                                        onOpenEqualizer = { showEqualizer = true },
+                                        onOpenLibrary = { currentTab = TopTab.LIBRARY },
+                                        contentBottomPadding = bottomPadding,
+                                    )
+
+                                    TopTab.SEARCH -> SearchScreen(
+                                        query = searchQuery,
+                                        onlineMode = searchOnlineMode,
+                                        allSongs = allSongs,
+                                        onlineTrending = onlineTrending,
+                                        onlineResults = onlineSearchResults,
+                                        isSearchingOnline = isSearchingOnline,
+                                        onlineSearchError = onlineSearchError,
+                                        playlists = playlists,
+                                        history = searchHistory,
+                                        playback = playback,
+                                        showAudioBadges = settings.showAudioBadges,
+                                        onSetOnlineMode = viewModel::setSearchOnlineMode,
+                                        onQueryChange = viewModel::setSearchQuery,
+                                        onSubmitQuery = viewModel::submitSearch,
+                                        onSearchOnline = viewModel::searchOnline,
+                                        onDeleteHistoryItem = viewModel::deleteSearchHistoryItem,
+                                        onClearHistory = viewModel::clearSearchHistory,
+                                        onPlaySong = viewModel::playSong,
+                                        onToggleLike = viewModel::toggleLike,
+                                        onPlayNext = viewModel::playNextInQueue,
+                                        onAddToPlaylist = { pendingPlaylistSong = it },
+                                        onOpenPlaylist = { activePlaylistId = it },
+                                        contentBottomPadding = bottomPadding,
+                                    )
+
+                                    TopTab.LIBRARY -> LibraryScreen(
+                                        allSongs = allSongs,
+                                        likedSongs = likedSongs,
+                                        playlists = playlists,
+                                        filter = libraryFilter,
+                                        sortOption = sortOption,
+                                        isScanning = isScanning,
+                                        playback = playback,
+                                        showAudioBadges = settings.showAudioBadges,
+                                        onSelectFilter = viewModel::setLibraryFilter,
+                                        onSelectSort = viewModel::setSortOption,
+                                        onScanDeviceMusic = viewModel::scanDeviceMusic,
+                                        onPlaySong = viewModel::playSong,
+                                        onPlayAll = viewModel::playAll,
+                                        onToggleLike = viewModel::toggleLike,
+                                        onPlayNext = viewModel::playNextInQueue,
+                                        onAddToPlaylist = { pendingPlaylistSong = it },
+                                        onCreatePlaylistClick = { showCreatePlaylist = true },
+                                        onOpenPlaylist = { activePlaylistId = it },
+                                        contentBottomPadding = bottomPadding,
+                                    )
+
+                                    TopTab.SETTINGS -> SettingsScreen(
+                                        settings = settings,
+                                        totalSongs = allSongs.size,
+                                        lyricsCount = lyricsCount,
+                                        samplesSizeBytes = samplesSizeBytes,
+                                        onSetThemeMode = viewModel::setThemeMode,
+                                        onSetDynamicAccent = viewModel::setDynamicAccent,
+                                        onSetAmbientGlowStrength = viewModel::setAmbientGlowStrength,
+                                        onSetTextOutlineEnabled = viewModel::setTextOutlineEnabled,
+                                        onSetShowAudioBadges = viewModel::setShowAudioBadges,
+                                        onSetSkipSilence = viewModel::setSkipSilence,
+                                        onSetCrossfadeSeconds = viewModel::setCrossfadeSeconds,
+                                        onSetLoudnessNormalize = viewModel::setLoudnessNormalize,
+                                        onSetDefaultSpeed = viewModel::setDefaultSpeed,
+                                        onSetAutoplayQueue = viewModel::setAutoplayQueue,
+                                        onSetKeepScreenOn = viewModel::setKeepScreenOn,
+                                        onSetVinylModeDefault = viewModel::setVinylModeDefault,
+                                        onSetLyricsFontSize = viewModel::setLyricsFontSize,
+                                        onSetAutoFetchLyrics = viewModel::setAutoFetchLyrics,
+                                        onOpenEqualizer = { showEqualizer = true },
+                                        onExportCsv = {
+                                            viewModel.exportLibraryCsv { csv ->
+                                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "text/csv"
+                                                    putExtra(Intent.EXTRA_SUBJECT, "Biblioteca Kalin Music 503.csv")
+                                                    putExtra(Intent.EXTRA_TEXT, csv)
+                                                }
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent.createChooser(sendIntent, "Exportar biblioteca CSV")
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        onClearSearchHistory = viewModel::clearSearchHistory,
+                                        onClearLyricsCache = viewModel::clearLyricsCache,
+                                        contentBottomPadding = bottomPadding,
+                                    )
+                                }
+                            }
                         }
-                    }
 
-                    else -> {
-                        if (currentTab != TopTab.HOME) {
-                            BackHandler { currentTab = TopTab.HOME }
+                        // Mini-reproductor flotante + barra de navegación tipo cápsula
+                        if (!showPlayerSheet) {
+                            Column(
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                if (playback.currentSong != null) {
+                                    FloatingMiniPlayer(
+                                        playback = playback,
+                                        onExpand = { showPlayerSheet = true },
+                                        onTogglePlay = viewModel.playbackController::togglePlayPause,
+                                        onToggleLike = { playback.currentSong?.let(viewModel::toggleLike) },
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                }
+                                FloatingPillNavBar(
+                                    selectedTab = currentTab,
+                                    onSelectTab = { tab ->
+                                        showEqualizer = false
+                                        activePlaylistId = null
+                                        currentTab = tab
+                                    },
+                                )
+                            }
                         }
-                        when (currentTab) {
-                            TopTab.HOME -> HomeScreen(
-                                allSongs = allSongs,
-                                recentSongs = recentSongs,
-                                playlists = playlists,
-                                selectedMood = selectedMood,
-                                playback = playback,
-                                showAudioBadges = settings.showAudioBadges,
-                                onSelectMood = viewModel::setHomeMood,
-                                onPlaySong = viewModel::playSong,
-                                onPlayAll = viewModel::playAll,
-                                onToggleLike = viewModel::toggleLike,
-                                onPlayNext = viewModel::playNextInQueue,
-                                onAddToPlaylist = { pendingPlaylistSong = it },
-                                onOpenPlaylist = { activePlaylistId = it },
-                                onOpenEqualizer = { showEqualizer = true },
-                                onOpenLibrary = { currentTab = TopTab.LIBRARY },
-                                contentBottomPadding = bottomPadding,
-                            )
 
-                            TopTab.SEARCH -> SearchScreen(
-                                query = searchQuery,
-                                allSongs = allSongs,
-                                playlists = playlists,
-                                history = searchHistory,
+                        // Reproductor a pantalla completa (fiel a la imagen enviada)
+                        AnimatedVisibility(
+                            visible = showPlayerSheet && playback.currentSong != null,
+                            enter = slideInVertically { it } + fadeIn(),
+                            exit = slideOutVertically { it } + fadeOut(),
+                        ) {
+                            BackHandler { showPlayerSheet = false }
+                            NowPlayingScreen(
                                 playback = playback,
-                                showAudioBadges = settings.showAudioBadges,
-                                onQueryChange = viewModel::setSearchQuery,
-                                onSubmitQuery = viewModel::submitSearch,
-                                onDeleteHistoryItem = viewModel::deleteSearchHistoryItem,
-                                onClearHistory = viewModel::clearSearchHistory,
-                                onPlaySong = viewModel::playSong,
-                                onToggleLike = viewModel::toggleLike,
-                                onPlayNext = viewModel::playNextInQueue,
-                                onAddToPlaylist = { pendingPlaylistSong = it },
-                                onOpenPlaylist = { activePlaylistId = it },
-                                contentBottomPadding = bottomPadding,
-                            )
-
-                            TopTab.LIBRARY -> LibraryScreen(
-                                allSongs = allSongs,
-                                likedSongs = likedSongs,
-                                playlists = playlists,
-                                filter = libraryFilter,
-                                sortOption = sortOption,
-                                isScanning = isScanning,
-                                playback = playback,
-                                showAudioBadges = settings.showAudioBadges,
-                                onSelectFilter = viewModel::setLibraryFilter,
-                                onSelectSort = viewModel::setSortOption,
-                                onScanDeviceMusic = viewModel::scanDeviceMusic,
-                                onPlaySong = viewModel::playSong,
-                                onPlayAll = viewModel::playAll,
-                                onToggleLike = viewModel::toggleLike,
-                                onPlayNext = viewModel::playNextInQueue,
-                                onAddToPlaylist = { pendingPlaylistSong = it },
-                                onCreatePlaylistClick = { showCreatePlaylist = true },
-                                onOpenPlaylist = { activePlaylistId = it },
-                                contentBottomPadding = bottomPadding,
-                            )
-
-                            TopTab.SETTINGS -> SettingsScreen(
-                                settings = settings,
-                                totalSongs = allSongs.size,
-                                lyricsCount = lyricsCount,
-                                samplesSizeBytes = samplesSizeBytes,
-                                onSetThemeMode = viewModel::setThemeMode,
-                                onSetDynamicAccent = viewModel::setDynamicAccent,
-                                onSetLoudnessNormalize = viewModel::setLoudnessNormalize,
-                                onSetLyricsFontSize = viewModel::setLyricsFontSize,
-                                onSetShowAudioBadges = viewModel::setShowAudioBadges,
-                                onOpenEqualizer = { showEqualizer = true },
-                                onClearSearchHistory = viewModel::clearSearchHistory,
-                                onClearLyricsCache = viewModel::clearLyricsCache,
-                                contentBottomPadding = bottomPadding,
-                            )
-                        }
-                    }
-                }
-
-                // Floating Mini-Player + Stadium Pill Navigation Bar
-                if (!showPlayerSheet) {
-                    Column(
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        if (playback.currentSong != null) {
-                            FloatingMiniPlayer(
-                                playback = playback,
-                                onExpand = { showPlayerSheet = true },
+                                themeMode = settings.themeMode,
+                                lyrics = currentLyrics,
+                                lyricsFontSizeSp = settings.lyricsFontSizeSp,
+                                vinylModeDefault = settings.vinylModeDefault,
+                                isFetchingLyrics = isFetchingLyrics,
+                                onDismiss = { showPlayerSheet = false },
                                 onTogglePlay = viewModel.playbackController::togglePlayPause,
-                                onToggleLike = { playback.currentSong?.let(viewModel::toggleLike) },
+                                onSeek = viewModel.playbackController::seekTo,
+                                onNext = viewModel.playbackController::skipNext,
+                                onPrevious = viewModel.playbackController::skipPrevious,
+                                onToggleShuffle = viewModel.playbackController::toggleShuffle,
+                                onCycleRepeat = viewModel.playbackController::cycleRepeatMode,
+                                onToggleLike = viewModel::toggleLike,
+                                onAddToPlaylist = { pendingPlaylistSong = it },
+                                onOpenEqualizer = {
+                                    showPlayerSheet = false
+                                    showEqualizer = true
+                                },
+                                onOpenSleepTimer = { showSleepTimer = true },
+                                onFetchLyrics = viewModel::fetchOnlineLyrics,
+                                onAdjustLyricsOffset = viewModel::adjustLyricsOffset,
+                                onSetSpeed = viewModel.playbackController::setPlaybackSpeed,
+                                onPlayQueueItem = { song -> viewModel.playSong(song, playback.queue) },
+                                onMoveQueueItem = viewModel.playbackController::moveQueueItem,
+                                onRemoveQueueItem = viewModel.playbackController::removeFromQueue,
                             )
-                            Spacer(Modifier.height(4.dp))
                         }
-                        FloatingPillNavBar(
-                            selectedTab = currentTab,
-                            onSelectTab = { tab ->
-                                showEqualizer = false
-                                activePlaylistId = null
-                                currentTab = tab
-                            },
-                        )
                     }
-                }
-
-                // Full-screen Now Playing Overlay
-                AnimatedVisibility(
-                    visible = showPlayerSheet && playback.currentSong != null,
-                    enter = slideInVertically { it } + fadeIn(),
-                    exit = slideOutVertically { it } + fadeOut(),
-                ) {
-                    BackHandler { showPlayerSheet = false }
-                    NowPlayingScreen(
-                        playback = playback,
-                        lyrics = currentLyrics,
-                        lyricsFontSizeSp = settings.lyricsFontSizeSp,
-                        isFetchingLyrics = isFetchingLyrics,
-                        onDismiss = { showPlayerSheet = false },
-                        onTogglePlay = viewModel.playbackController::togglePlayPause,
-                        onSeek = viewModel.playbackController::seekTo,
-                        onNext = viewModel.playbackController::skipNext,
-                        onPrevious = viewModel.playbackController::skipPrevious,
-                        onToggleShuffle = viewModel.playbackController::toggleShuffle,
-                        onCycleRepeat = viewModel.playbackController::cycleRepeatMode,
-                        onToggleLike = viewModel::toggleLike,
-                        onAddToPlaylist = { pendingPlaylistSong = it },
-                        onOpenEqualizer = {
-                            showPlayerSheet = false
-                            showEqualizer = true
-                        },
-                        onOpenSleepTimer = { showSleepTimer = true },
-                        onFetchLyrics = viewModel::fetchOnlineLyrics,
-                        onAdjustLyricsOffset = viewModel::adjustLyricsOffset,
-                        onSetSpeed = viewModel.playbackController::setPlaybackSpeed,
-                        onPlayQueueItem = { song -> viewModel.playSong(song, playback.queue) },
-                        onMoveQueueItem = viewModel.playbackController::moveQueueItem,
-                        onRemoveQueueItem = viewModel.playbackController::removeFromQueue,
-                    )
                 }
             }
-        }
 
-        // Dialogs
-        if (showCreatePlaylist) {
-            PlaylistEditorDialog(
-                dialogTitle = "New playlist",
-                confirmLabel = "Create",
-                onDismiss = { showCreatePlaylist = false },
-                onConfirm = { name, desc ->
-                    viewModel.createPlaylist(name, desc)
-                    showCreatePlaylist = false
-                },
-            )
-        }
+            // Diálogos
+            if (showCreatePlaylist) {
+                PlaylistEditorDialog(
+                    dialogTitle = "Nueva playlist",
+                    confirmLabel = "Crear",
+                    onDismiss = { showCreatePlaylist = false },
+                    onConfirm = { name, desc ->
+                        viewModel.createPlaylist(name, desc)
+                        showCreatePlaylist = false
+                    },
+                )
+            }
 
-        pendingPlaylistSong?.let { song ->
-            AddToPlaylistDialog(
-                song = song,
-                playlists = playlists,
-                onDismiss = { pendingPlaylistSong = null },
-                onSelectPlaylist = { pw -> viewModel.addSongToPlaylist(pw.playlist.id, song, pw.playlist.name) },
-                onCreateNew = { showCreatePlaylist = true },
-            )
-        }
+            pendingPlaylistSong?.let { song ->
+                AddToPlaylistDialog(
+                    song = song,
+                    playlists = playlists,
+                    onDismiss = { pendingPlaylistSong = null },
+                    onSelectPlaylist = { pw -> viewModel.addSongToPlaylist(pw.playlist.id, song, pw.playlist.name) },
+                    onCreateNew = { showCreatePlaylist = true },
+                )
+            }
 
-        if (showSleepTimer) {
-            SleepTimerDialog(
-                activeMinutes = playback.sleepTimerMinutesRemaining,
-                onDismiss = { showSleepTimer = false },
-                onSelectMinutes = viewModel.playbackController::setSleepTimer,
-            )
+            if (showSleepTimer) {
+                SleepTimerDialog(
+                    activeMinutes = playback.sleepTimerMinutesRemaining,
+                    onDismiss = { showSleepTimer = false },
+                    onSelectMinutes = viewModel.playbackController::setSleepTimer,
+                )
+            }
         }
     }
 }

@@ -36,6 +36,9 @@ data class PlaybackUiState(
     val sleepTimerMinutesRemaining: Int = 0,
     val sleepTimerEndMs: Long = 0L,
     val audioSessionId: Int = 0,
+    val skipSilenceEnabled: Boolean = false,
+    val crossfadeSeconds: Int = 2,
+    val autoplayQueue: Boolean = true,
     val errorMessage: String? = null,
 )
 
@@ -115,7 +118,7 @@ class PlaybackController(
                 _state.update {
                     it.copy(
                         isPlaying = false,
-                        errorMessage = error.localizedMessage ?: "Unable to play this audio file.",
+                        errorMessage = error.localizedMessage ?: "No se pudo reproducir este archivo de audio.",
                     )
                 }
             }
@@ -311,6 +314,24 @@ class PlaybackController(
         _state.update { it.copy(pitch = clamped) }
     }
 
+    fun setSkipSilence(enabled: Boolean) {
+        player.skipSilenceEnabled = enabled
+        _state.update { it.copy(skipSilenceEnabled = enabled) }
+    }
+
+    fun setCrossfadeSeconds(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 10)
+        _state.update { it.copy(crossfadeSeconds = clamped) }
+        if (clamped == 0) {
+            player.volume = 1f
+        }
+    }
+
+    fun setAutoplayQueue(enabled: Boolean) {
+        player.pauseAtEndOfMediaItems = !enabled
+        _state.update { it.copy(autoplayQueue = enabled) }
+    }
+
     fun setSleepTimer(minutes: Int) {
         sleepJob?.cancel()
         if (minutes <= 0) {
@@ -339,7 +360,8 @@ class PlaybackController(
         positionJob = scope.launch {
             while (true) {
                 syncPosition()
-                delay(200L)
+                applyCrossfadeEnvelope()
+                delay(120L)
             }
         }
     }
@@ -347,6 +369,29 @@ class PlaybackController(
     private fun stopPositionUpdates() {
         positionJob?.cancel()
         positionJob = null
+        player.volume = 1f
+    }
+
+    private fun applyCrossfadeEnvelope() {
+        val fadeSec = _state.value.crossfadeSeconds
+        if (fadeSec <= 0 || !player.isPlaying) {
+            if (player.volume != 1f) player.volume = 1f
+            return
+        }
+        val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: return
+        val fadeMs = (fadeSec * 1000L).coerceAtMost(dur / 3L)
+        if (fadeMs <= 200L) {
+            if (player.volume != 1f) player.volume = 1f
+            return
+        }
+        val pos = player.currentPosition.coerceIn(0L, dur)
+        val remaining = (dur - pos).coerceAtLeast(0L)
+        val targetVol = when {
+            pos < fadeMs -> (pos.toFloat() / fadeMs.toFloat()).coerceIn(0.12f, 1f)
+            remaining < fadeMs -> (remaining.toFloat() / fadeMs.toFloat()).coerceIn(0.12f, 1f)
+            else -> 1f
+        }
+        player.volume = targetVol
     }
 
     private fun syncPosition() {

@@ -261,7 +261,7 @@ object SampleAudioGenerator {
                     LyricsEntity(
                         songId = spec.id,
                         syncedLrc = spec.lrc,
-                        source = "Built-in Sample",
+                        source = "Muestra integrada",
                     )
                 )
             }

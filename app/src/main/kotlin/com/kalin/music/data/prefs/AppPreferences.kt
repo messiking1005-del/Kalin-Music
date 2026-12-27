@@ -14,12 +14,24 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore by preferencesDataStore(name = "kalin_prefs")
 
 data class UserSettings(
+    // Appearance
     val themeMode: ThemeMode = ThemeMode.OBSIDIAN,
     val dynamicAccent: Boolean = true,
-    val loudnessNormalize: Boolean = false,
-    val lyricsFontSizeSp: Float = 22f,
-    val autoplayQueue: Boolean = true,
+    val ambientGlowStrength: Float = 0.72f,
+    val textOutlineEnabled: Boolean = true,
     val showAudioBadges: Boolean = true,
+    // Playback & Audio
+    val skipSilence: Boolean = false,
+    val crossfadeSeconds: Int = 2,
+    val loudnessNormalize: Boolean = false,
+    val defaultSpeed: Float = 1.0f,
+    val autoplayQueue: Boolean = true,
+    val keepScreenOn: Boolean = false,
+    val vinylModeDefault: Boolean = false,
+    // Lyrics
+    val lyricsFontSizeSp: Float = 22f,
+    val autoFetchLyrics: Boolean = true,
+    // Equalizer
     val eqEnabled: Boolean = true,
     val activePresetId: String = "flat",
     val bassBoost: Int = 0,
@@ -33,10 +45,21 @@ class AppPreferences(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_ACCENT = booleanPreferencesKey("dynamic_accent")
-        val LOUDNESS_NORMALIZE = booleanPreferencesKey("loudness_normalize")
-        val LYRICS_FONT_SIZE = floatPreferencesKey("lyrics_font_size")
-        val AUTOPLAY_QUEUE = booleanPreferencesKey("autoplay_queue")
+        val AMBIENT_GLOW = floatPreferencesKey("ambient_glow")
+        val TEXT_OUTLINE = booleanPreferencesKey("text_outline")
         val SHOW_AUDIO_BADGES = booleanPreferencesKey("show_audio_badges")
+
+        val SKIP_SILENCE = booleanPreferencesKey("skip_silence")
+        val CROSSFADE_SEC = intPreferencesKey("crossfade_sec")
+        val LOUDNESS_NORMALIZE = booleanPreferencesKey("loudness_normalize")
+        val DEFAULT_SPEED = floatPreferencesKey("default_speed")
+        val AUTOPLAY_QUEUE = booleanPreferencesKey("autoplay_queue")
+        val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val VINYL_DEFAULT = booleanPreferencesKey("vinyl_default")
+
+        val LYRICS_FONT_SIZE = floatPreferencesKey("lyrics_font_size")
+        val AUTO_FETCH_LYRICS = booleanPreferencesKey("auto_fetch_lyrics")
+
         val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
         val ACTIVE_PRESET_ID = stringPreferencesKey("active_preset_id")
         val BASS_BOOST = intPreferencesKey("bass_boost")
@@ -54,10 +77,18 @@ class AppPreferences(private val context: Context) {
         UserSettings(
             themeMode = themeMode,
             dynamicAccent = prefs[Keys.DYNAMIC_ACCENT] ?: true,
-            loudnessNormalize = prefs[Keys.LOUDNESS_NORMALIZE] ?: false,
-            lyricsFontSizeSp = prefs[Keys.LYRICS_FONT_SIZE] ?: 22f,
-            autoplayQueue = prefs[Keys.AUTOPLAY_QUEUE] ?: true,
+            ambientGlowStrength = prefs[Keys.AMBIENT_GLOW] ?: 0.72f,
+            textOutlineEnabled = prefs[Keys.TEXT_OUTLINE] ?: true,
             showAudioBadges = prefs[Keys.SHOW_AUDIO_BADGES] ?: true,
+            skipSilence = prefs[Keys.SKIP_SILENCE] ?: false,
+            crossfadeSeconds = prefs[Keys.CROSSFADE_SEC] ?: 2,
+            loudnessNormalize = prefs[Keys.LOUDNESS_NORMALIZE] ?: false,
+            defaultSpeed = prefs[Keys.DEFAULT_SPEED] ?: 1.0f,
+            autoplayQueue = prefs[Keys.AUTOPLAY_QUEUE] ?: true,
+            keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: false,
+            vinylModeDefault = prefs[Keys.VINYL_DEFAULT] ?: false,
+            lyricsFontSizeSp = prefs[Keys.LYRICS_FONT_SIZE] ?: 22f,
+            autoFetchLyrics = prefs[Keys.AUTO_FETCH_LYRICS] ?: true,
             eqEnabled = prefs[Keys.EQ_ENABLED] ?: true,
             activePresetId = prefs[Keys.ACTIVE_PRESET_ID] ?: "flat",
             bassBoost = prefs[Keys.BASS_BOOST] ?: 0,
@@ -67,29 +98,22 @@ class AppPreferences(private val context: Context) {
         )
     }
 
-    suspend fun setThemeMode(mode: ThemeMode) {
-        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
-    }
+    suspend fun setThemeMode(mode: ThemeMode) = context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    suspend fun setDynamicAccent(enabled: Boolean) = context.dataStore.edit { it[Keys.DYNAMIC_ACCENT] = enabled }
+    suspend fun setAmbientGlowStrength(value: Float) = context.dataStore.edit { it[Keys.AMBIENT_GLOW] = value.coerceIn(0f, 1f) }
+    suspend fun setTextOutlineEnabled(enabled: Boolean) = context.dataStore.edit { it[Keys.TEXT_OUTLINE] = enabled }
+    suspend fun setShowAudioBadges(enabled: Boolean) = context.dataStore.edit { it[Keys.SHOW_AUDIO_BADGES] = enabled }
 
-    suspend fun setDynamicAccent(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.DYNAMIC_ACCENT] = enabled }
-    }
+    suspend fun setSkipSilence(enabled: Boolean) = context.dataStore.edit { it[Keys.SKIP_SILENCE] = enabled }
+    suspend fun setCrossfadeSeconds(seconds: Int) = context.dataStore.edit { it[Keys.CROSSFADE_SEC] = seconds.coerceIn(0, 10) }
+    suspend fun setLoudnessNormalize(enabled: Boolean) = context.dataStore.edit { it[Keys.LOUDNESS_NORMALIZE] = enabled }
+    suspend fun setDefaultSpeed(speed: Float) = context.dataStore.edit { it[Keys.DEFAULT_SPEED] = speed.coerceIn(0.5f, 2.0f) }
+    suspend fun setAutoplayQueue(enabled: Boolean) = context.dataStore.edit { it[Keys.AUTOPLAY_QUEUE] = enabled }
+    suspend fun setKeepScreenOn(enabled: Boolean) = context.dataStore.edit { it[Keys.KEEP_SCREEN_ON] = enabled }
+    suspend fun setVinylModeDefault(enabled: Boolean) = context.dataStore.edit { it[Keys.VINYL_DEFAULT] = enabled }
 
-    suspend fun setLoudnessNormalize(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.LOUDNESS_NORMALIZE] = enabled }
-    }
-
-    suspend fun setLyricsFontSize(sizeSp: Float) {
-        context.dataStore.edit { it[Keys.LYRICS_FONT_SIZE] = sizeSp.coerceIn(16f, 34f) }
-    }
-
-    suspend fun setAutoplayQueue(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.AUTOPLAY_QUEUE] = enabled }
-    }
-
-    suspend fun setShowAudioBadges(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.SHOW_AUDIO_BADGES] = enabled }
-    }
+    suspend fun setLyricsFontSize(sizeSp: Float) = context.dataStore.edit { it[Keys.LYRICS_FONT_SIZE] = sizeSp.coerceIn(16f, 34f) }
+    suspend fun setAutoFetchLyrics(enabled: Boolean) = context.dataStore.edit { it[Keys.AUTO_FETCH_LYRICS] = enabled }
 
     suspend fun setEqState(
         enabled: Boolean,

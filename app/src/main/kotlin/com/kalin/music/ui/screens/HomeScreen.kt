@@ -1,8 +1,12 @@
 package com.kalin.music.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,21 +28,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -47,26 +55,40 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kalin.music.R
 import com.kalin.music.data.db.PlaylistWithSongs
 import com.kalin.music.data.db.SongEntity
 import com.kalin.music.playback.PlaybackUiState
+import com.kalin.music.ui.components.AnimatedGlassCircleButton
 import com.kalin.music.ui.components.ArtworkImage
 import com.kalin.music.ui.components.AudioFormatBadge
+import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.SectionHeader
 import com.kalin.music.ui.components.SongRow
+import com.kalin.music.ui.theme.AquaAbyss
+import com.kalin.music.ui.theme.ElectricCyan
+import com.kalin.music.ui.theme.FrostedBorder
+import com.kalin.music.ui.theme.FrostedGlass
+import com.kalin.music.ui.theme.NeonAqua
+import com.kalin.music.ui.theme.NeonPurple
 
 @Composable
 fun HomeScreen(
     allSongs: List<SongEntity>,
     recentSongs: List<SongEntity>,
+    onlineTrending: List<SongEntity>,
+    isLoadingTrending: Boolean,
+    onlineError: String?,
     playlists: List<PlaylistWithSongs>,
     selectedMood: String,
     playback: PlaybackUiState,
     showAudioBadges: Boolean,
     onSelectMood: (String) -> Unit,
+    onRetryTrending: () -> Unit,
+    onOpenSearchOnline: () -> Unit,
     onPlaySong: (SongEntity, List<SongEntity>) -> Unit,
     onPlayAll: (List<SongEntity>, Boolean) -> Unit,
     onToggleLike: (SongEntity) -> Unit,
@@ -75,14 +97,15 @@ fun HomeScreen(
     onOpenPlaylist: (String) -> Unit,
     onOpenEqualizer: () -> Unit,
     onOpenLibrary: () -> Unit,
-    contentBottomPadding: androidx.compose.ui.unit.Dp,
+    contentBottomPadding: Dp,
 ) {
-    val moods = listOf("All", "Liked", "Ambient", "Lo-Fi", "Electronic", "Local")
+    val moods = listOf("Todo", "Favoritas", "Ambient", "Lo-Fi", "Electrónica", "Locales")
     val filteredSongs = remember(allSongs, selectedMood) {
         when (selectedMood) {
-            "All" -> allSongs
-            "Liked" -> allSongs.filter { it.liked }
-            "Local" -> allSongs.filter { !it.isBuiltInSample }
+            "Todo", "All" -> allSongs
+            "Favoritas" -> allSongs.filter { it.liked }
+            "Locales" -> allSongs.filter { !it.isBuiltInSample }
+            "Electrónica" -> allSongs.filter { it.genre.contains("elec", ignoreCase = true) }
             else -> allSongs.filter { it.genre.equals(selectedMood, ignoreCase = true) }
         }
     }
@@ -92,114 +115,85 @@ fun HomeScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF0A225A).copy(alpha = 0.72f),
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.background,
-                    )
-                )
-            ),
+            .background(Color.Transparent),
         contentPadding = PaddingValues(bottom = contentBottomPadding),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        // Header + Top Quick Action with Kalin Music 503 emblem
+        // Encabezado con emblema Kalin Music 503 y botón circular de ecualizador
         item {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(start = 20.dp, end = 12.dp, top = 12.dp),
+                    .padding(start = 20.dp, end = 16.dp, top = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     AsyncImage(
                         model = R.drawable.img_kalin_logo,
-                        contentDescription = "Kalin Music 503 Logo",
+                        contentDescription = "Logo Kalin Music 503",
                         placeholder = logoPreview,
                         error = logoPreview,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(50.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(
-                                1.5.dp,
-                                Brush.linearGradient(
-                                    listOf(com.kalin.music.ui.theme.NeonAqua, com.kalin.music.ui.theme.CobaltNeon)
-                                ),
-                                RoundedCornerShape(14.dp),
-                            ),
+                            .clip(RoundedCornerShape(15.dp))
+                            .border(1.4.dp, FrostedBorder, RoundedCornerShape(15.dp)),
                     )
                     Column {
-                        com.kalin.music.ui.components.GlowingOutlinedText(
+                        Text(
                             text = "KALIN MUSIC 503",
-                            style = MaterialTheme.typography.labelMedium,
-                            fillColor = com.kalin.music.ui.theme.NeonAqua,
-                            glowColor = com.kalin.music.ui.theme.ElectricCyan,
-                            strokeWidthDp = 1.dp,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = NeonAqua,
+                        )
+                        GlowingOutlinedText(
+                            text = "Escucha al máximo",
+                            style = MaterialTheme.typography.headlineLarge,
+                            fillColor = Color.White,
+                            glowColor = ElectricCyan,
+                            strokeWidthDp = 1.9.dp,
                             glowRadius = 10f,
                         )
-                        com.kalin.music.ui.components.GlowingOutlinedText(
-                            text = "Listen Deep",
-                            style = MaterialTheme.typography.headlineLarge,
-                            fillColor = com.kalin.music.ui.theme.ChromeSilver,
-                            glowColor = com.kalin.music.ui.theme.ElectricCyan,
-                            strokeWidthDp = 1.8.dp,
-                            glowRadius = 16f,
-                        )
                     }
                 }
-                IconButton(
+                AnimatedGlassCircleButton(
+                    icon = Icons.Rounded.Equalizer,
+                    contentDescription = "Abrir ecualizador",
                     onClick = onOpenEqualizer,
                     modifier = Modifier.testTag("home_eq_button"),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .border(1.2.dp, com.kalin.music.ui.theme.NeonAqua.copy(alpha = 0.6f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Equalizer,
-                            contentDescription = "Open equalizer",
-                            tint = com.kalin.music.ui.theme.NeonAqua,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
+                )
             }
         }
 
-        // Studio Hero Card with neon cyan-cobalt rim glow
+        // Tarjeta destacada tipo vidrio turquesa
         item {
+            val heroInteraction = remember { MutableInteractionSource() }
+            val heroPressed by heroInteraction.collectIsPressedAsState()
+            val heroScale by animateFloatAsState(
+                targetValue = if (heroPressed) 0.97f else 1f,
+                animationSpec = spring(dampingRatio = 0.6f, stiffness = 480f),
+                label = "hero_scale",
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
                     .height(194.dp)
+                    .scale(heroScale)
                     .clip(RoundedCornerShape(26.dp))
                     .border(
-                        1.5.dp,
-                        Brush.linearGradient(
-                            listOf(
-                                com.kalin.music.ui.theme.NeonAqua.copy(alpha = 0.85f),
-                                com.kalin.music.ui.theme.CobaltNeon.copy(alpha = 0.5f),
-                                com.kalin.music.ui.theme.NeonAqua.copy(alpha = 0.65f),
-                            )
-                        ),
+                        1.4.dp,
+                        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.65f), NeonAqua, FrostedBorder)),
                         RoundedCornerShape(26.dp),
                     )
-                    .clickable {
+                    .clickable(interactionSource = heroInteraction, indication = null) {
                         if (allSongs.isNotEmpty()) onPlayAll(allSongs, false)
                     },
             ) {
                 AsyncImage(
                     model = R.drawable.img_hero_studio,
-                    contentDescription = "Kalin Music 503 neon studio",
+                    contentDescription = "Estudio Kalin Music 503",
                     placeholder = heroPreview,
                     error = heroPreview,
                     contentScale = ContentScale.Crop,
@@ -211,9 +205,9 @@ fun HomeScreen(
                         .background(
                             Brush.horizontalGradient(
                                 listOf(
-                                    Color(0xF0030615),
-                                    Color(0xB8091C5B),
-                                    Color(0x3304249B),
+                                    Color(0xDA043A47),
+                                    Color(0x9E0D7C8C),
+                                    Color(0x4D13B8C4),
                                 )
                             )
                         )
@@ -225,45 +219,45 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AudioFormatBadge(label = "HI-RES", accentColor = com.kalin.music.ui.theme.NeonAqua)
-                        AudioFormatBadge(label = "${allSongs.size} TRACKS", accentColor = com.kalin.music.ui.theme.CobaltNeon)
+                        AudioFormatBadge(label = "SIN LOGIN")
+                        AudioFormatBadge(label = "STREAM + LOCAL")
                     }
                     Column {
-                        com.kalin.music.ui.components.GlowingOutlinedText(
-                            text = "Midnight Session",
+                        GlowingOutlinedText(
+                            text = "Sesión Nocturna",
                             style = MaterialTheme.typography.headlineMedium,
                             fillColor = Color.White,
-                            glowColor = com.kalin.music.ui.theme.ElectricCyan,
-                            strokeWidthDp = 1.6.dp,
-                            glowRadius = 14f,
+                            glowColor = ElectricCyan,
+                            strokeWidthDp = 1.9.dp,
+                            glowRadius = 10f,
                         )
                         Text(
-                            text = "Synced lyrics, 5-band DSP equalizer & zero ads.",
+                            text = "Música en línea gratis, letras sincronizadas y ecualizador de 5 bandas.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = com.kalin.music.ui.theme.ChromeSilver.copy(alpha = 0.88f),
+                            color = Color(0xFFE5FCFF),
                         )
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = { onPlayAll(allSongs, false) },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = com.kalin.music.ui.theme.CobaltNeon,
-                                    contentColor = Color.White,
+                                    containerColor = Color.White,
+                                    contentColor = AquaAbyss,
                                 ),
                                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                                 modifier = Modifier
-                                    .border(1.dp, com.kalin.music.ui.theme.NeonAqua.copy(alpha = 0.7f), CircleShape)
+                                    .border(1.2.dp, NeonPurple.copy(alpha = 0.65f), CircleShape)
                                     .testTag("home_play_all_button"),
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Play All")
+                                Text("Reproducir todo")
                             }
                             Surface(
                                 shape = CircleShape,
-                                color = Color(0x440D62E4),
+                                color = Color(0x42FFFFFF),
                                 modifier = Modifier
-                                    .border(1.dp, com.kalin.music.ui.theme.NeonAqua.copy(alpha = 0.45f), CircleShape)
+                                    .border(1.dp, FrostedBorder, CircleShape)
                                     .clip(CircleShape)
                                     .clickable { onPlayAll(allSongs, true) },
                             ) {
@@ -271,9 +265,9 @@ fun HomeScreen(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = com.kalin.music.ui.theme.NeonAqua, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Shuffle", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                                    Text("Aleatorio", style = MaterialTheme.typography.labelLarge, color = Color.White)
                                 }
                             }
                         }
@@ -282,21 +276,150 @@ fun HomeScreen(
             }
         }
 
-        // Mood Filter Chips
+        // Tendencias en línea (Audius API v1 — gratis y sin iniciar sesión)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(
+                    title = "Tendencias en línea",
+                    actionLabel = "Buscar",
+                    onAction = onOpenSearchOnline,
+                )
+                when {
+                    isLoadingTrending && onlineTrending.isEmpty() -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.5.dp,
+                                color = Color.White,
+                            )
+                            Text(
+                                text = "Cargando pistas completas gratis desde Audius...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color(0xFFD9F7FA),
+                            )
+                        }
+                    }
+
+                    onlineError != null && onlineTrending.isEmpty() -> {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = FrostedGlass,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .border(1.dp, FrostedBorder.copy(alpha = 0.5f), RoundedCornerShape(18.dp)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Catálogo en línea no disponible: $onlineError",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color(0xFFE5FCFF),
+                                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                                )
+                                OutlinedButton(onClick = onRetryTrending) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Reintentar", color = Color.White)
+                                }
+                            }
+                        }
+                    }
+
+                    onlineTrending.isNotEmpty() -> {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            items(onlineTrending, key = { "trend_${it.id}" }) { song ->
+                                val isCurrent = playback.currentSong?.id == song.id
+                                Column(
+                                    modifier = Modifier
+                                        .width(148.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .clickable { onPlaySong(song, onlineTrending) }
+                                        .testTag("trending_card_${song.id}"),
+                                ) {
+                                    Box(modifier = Modifier.size(148.dp)) {
+                                        ArtworkImage(
+                                            artworkUri = song.artworkUri,
+                                            contentDescription = song.title,
+                                            accentHex = song.accentHex,
+                                            cornerRadius = 18.dp,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .border(
+                                                    width = if (isCurrent) 2.2.dp else 1.dp,
+                                                    color = if (isCurrent) Color.White else FrostedBorder.copy(alpha = 0.45f),
+                                                    shape = RoundedCornerShape(18.dp),
+                                                ),
+                                        )
+                                        if (showAudioBadges) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .padding(8.dp)
+                                            ) {
+                                                AudioFormatBadge(label = "STREAM")
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = song.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = song.artist,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color(0xFFD9F7FA),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Chips de ambiente y filtro
         item {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(moods) { mood ->
-                    val selected = mood == selectedMood
+                    val selected = mood == selectedMood || (mood == "Todo" && selectedMood == "All")
                     FilterChip(
                         selected = selected,
                         onClick = { onSelectMood(mood) },
                         label = { Text(mood) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = Color.White,
+                            containerColor = Color(0x30FFFFFF),
+                            labelColor = Color.White,
+                            selectedContainerColor = Color.White,
+                            selectedLabelColor = AquaAbyss,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = FrostedBorder.copy(alpha = 0.45f),
+                            selectedBorderColor = Color.White,
                         ),
                         modifier = Modifier.testTag("mood_chip_${mood.lowercase()}"),
                     )
@@ -304,11 +427,11 @@ fun HomeScreen(
             }
         }
 
-        // Speed Dial 2-column quick picks
+        // Accesos rápidos (2 columnas)
         if (allSongs.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader(title = "Speed Dial", actionLabel = "Library", onAction = onOpenLibrary)
+                    SectionHeader(title = "Acceso rápido", actionLabel = "Biblioteca", onAction = onOpenLibrary)
                     val gridSongs = allSongs.take(4)
                     Column(
                         modifier = Modifier.padding(horizontal = 20.dp),
@@ -320,15 +443,13 @@ fun HomeScreen(
                                     val isCurrent = playback.currentSong?.id == song.id
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
-                                        color = if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                                        else MaterialTheme.colorScheme.surfaceVariant,
+                                        color = if (isCurrent) Color(0x52FFFFFF) else FrostedGlass,
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(16.dp))
                                             .border(
                                                 1.dp,
-                                                if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                                                else MaterialTheme.colorScheme.outline,
+                                                if (isCurrent) Color.White else FrostedBorder.copy(alpha = 0.4f),
                                                 RoundedCornerShape(16.dp),
                                             )
                                             .clickable { onPlaySong(song, allSongs) },
@@ -348,7 +469,7 @@ fun HomeScreen(
                                             Text(
                                                 text = song.title,
                                                 style = MaterialTheme.typography.titleMedium,
-                                                color = MaterialTheme.colorScheme.onSurface,
+                                                color = if (isCurrent) AquaAbyss else Color.White,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.padding(end = 6.dp),
@@ -364,11 +485,11 @@ fun HomeScreen(
             }
         }
 
-        // Featured Playlists Row
+        // Tus mezclas / playlists
         if (playlists.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader(title = "Your Mixes")
+                    SectionHeader(title = "Tus mezclas")
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -387,21 +508,21 @@ fun HomeScreen(
                                     cornerRadius = 18.dp,
                                     modifier = Modifier
                                         .size(152.dp)
-                                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp)),
+                                        .border(1.dp, FrostedBorder.copy(alpha = 0.5f), RoundedCornerShape(18.dp)),
                                 )
                                 Spacer(Modifier.height(8.dp))
                                 Text(
                                     text = pw.playlist.name,
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onBackground,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "${pw.songs.size} tracks",
+                                    text = "${pw.songs.size} pistas",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = Color(0xFFD9F7FA),
                                 )
                             }
                         }
@@ -410,20 +531,20 @@ fun HomeScreen(
             }
         }
 
-        // Filtered Tracks List
+        // Lista filtrada de pistas
         item {
-            SectionHeader(title = if (selectedMood == "All") "All Tracks" else "$selectedMood Tracks")
+            SectionHeader(title = if (selectedMood == "Todo" || selectedMood == "All") "Todas las pistas" else "Pistas: $selectedMood")
         }
 
         if (filteredSongs.isEmpty()) {
             item {
                 Box(modifier = Modifier.padding(horizontal = 20.dp)) {
                     Text(
-                        text = if (selectedMood == "Local") {
-                            "No imported device files yet. Open Library and tap Scan Device to add local music."
-                        } else "No tracks match \"$selectedMood\" right now.",
+                        text = if (selectedMood == "Locales") {
+                            "Todavía no hay archivos importados. Ve a Biblioteca y toca Escanear dispositivo."
+                        } else "No hay pistas que coincidan con \"$selectedMood\".",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFFD9F7FA),
                         modifier = Modifier.padding(vertical = 12.dp),
                     )
                 }
@@ -445,12 +566,12 @@ fun HomeScreen(
             }
         }
 
-        // Recently played section if present
-        if (recentSongs.isNotEmpty() && selectedMood == "All") {
+        // Escuchado recientemente
+        if (recentSongs.isNotEmpty() && (selectedMood == "Todo" || selectedMood == "All")) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Spacer(Modifier.height(4.dp))
-                    SectionHeader(title = "Recently Played")
+                    SectionHeader(title = "Escuchado recientemente")
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -467,19 +588,22 @@ fun HomeScreen(
                                     contentDescription = song.title,
                                     accentHex = song.accentHex,
                                     cornerRadius = 16.dp,
-                                    modifier = Modifier.size(124.dp),
+                                    modifier = Modifier
+                                        .size(124.dp)
+                                        .border(1.dp, FrostedBorder.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = song.title,
                                     style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = song.artist,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = Color(0xFFD9F7FA),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )

@@ -68,11 +68,32 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
     val playbackState: StateFlow<PlaybackUiState> = playbackController.state
     val fxState: StateFlow<AudioFxState> = fxEngine.state
 
-    private val _selectedHomeMood = MutableStateFlow("All")
+    private val _selectedHomeMood = MutableStateFlow("Todo")
     val selectedHomeMood: StateFlow<String> = _selectedHomeMood.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _searchOnlineMode = MutableStateFlow(true)
+    val searchOnlineMode: StateFlow<Boolean> = _searchOnlineMode.asStateFlow()
+
+    private val _onlineTrending = MutableStateFlow<List<SongEntity>>(emptyList())
+    val onlineTrending: StateFlow<List<SongEntity>> = _onlineTrending.asStateFlow()
+
+    private val _onlineSearchResults = MutableStateFlow<List<SongEntity>>(emptyList())
+    val onlineSearchResults: StateFlow<List<SongEntity>> = _onlineSearchResults.asStateFlow()
+
+    private val _isLoadingTrending = MutableStateFlow(false)
+    val isLoadingTrending: StateFlow<Boolean> = _isLoadingTrending.asStateFlow()
+
+    private val _isSearchingOnline = MutableStateFlow(false)
+    val isSearchingOnline: StateFlow<Boolean> = _isSearchingOnline.asStateFlow()
+
+    private val _onlineError = MutableStateFlow<String?>(null)
+    val onlineError: StateFlow<String?> = _onlineError.asStateFlow()
+
+    private val _onlineSearchError = MutableStateFlow<String?>(null)
+    val onlineSearchError: StateFlow<String?> = _onlineSearchError.asStateFlow()
 
     private val _libraryFilter = MutableStateFlow(LibraryFilter.SONGS)
     val libraryFilter: StateFlow<LibraryFilter> = _libraryFilter.asStateFlow()
@@ -91,6 +112,8 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _snackbarMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbarMessage: SharedFlow<String> = _snackbarMessage.asSharedFlow()
+
+    private val autoFetchedLyricsIds = mutableSetOf<String>()
 
     val currentLyrics: StateFlow<LyricsEntity?> = playbackState
         .flatMapLatest { st ->
@@ -112,6 +135,14 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
                 loudnessGainMb = saved.loudnessGainMb,
                 reverbPreset = saved.reverbPreset,
             )
+            playbackController.setSkipSilence(saved.skipSilence)
+            playbackController.setCrossfadeSeconds(saved.crossfadeSeconds)
+            playbackController.setAutoplayQueue(saved.autoplayQueue)
+            playbackController.setPlaybackSpeed(saved.defaultSpeed)
+
+            // Fetch real online trending tracks (free, no login, Audius API v1)
+            refreshOnlineTrending()
+
             // Keep playback queue metadata synced with Room likes/play counts/lyrics offsets
             launch {
                 repository.allSongs.collect { songs ->
@@ -122,6 +153,66 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+
+            // Auto-fetch synced lyrics when track changes if enabled
+            launch {
+                var lastId: String? = null
+                playbackState.collect { st ->
+                    val song = st.currentSong
+                    if (song != null && song.id != lastId) {
+                        lastId = song.id
+                        if (userSettings.value.autoFetchLyrics && !song.isBuiltInSample) {
+                            autoFetchLyricsQuietly(song)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun refreshOnlineTrending(genre: String? = null) {
+        if (_isLoadingTrending.value) return
+        viewModelScope.launch {
+            _isLoadingTrending.value = true
+            _onlineError.value = null
+            val res = repository.fetchOnlineTrending(genre)
+            _isLoadingTrending.value = false
+            res.onSuccess { tracks ->
+                val savedMap = allSongs.value.associateBy { it.id }
+                _onlineTrending.value = tracks.map { savedMap[it.id] ?: it }
+                if (tracks.isEmpty()) {
+                    _onlineError.value = "No hay tendencias disponibles en este momento."
+                }
+            }.onFailure { err ->
+                _onlineError.value = err.message ?: "No se pudo conectar con Audius."
+            }
+        }
+    }
+
+    fun setSearchOnlineMode(online: Boolean) {
+        _searchOnlineMode.value = online
+    }
+
+    fun searchOnline(query: String) {
+        val clean = query.trim()
+        _searchQuery.value = query
+        if (clean.isEmpty()) {
+            _onlineSearchResults.value = emptyList()
+            _onlineSearchError.value = null
+            return
+        }
+        viewModelScope.launch {
+            repository.recordSearch(clean)
+            _isSearchingOnline.value = true
+            _onlineSearchError.value = null
+            val res = repository.searchOnlineTracks(clean)
+            _isSearchingOnline.value = false
+            res.onSuccess { tracks ->
+                val savedMap = allSongs.value.associateBy { it.id }
+                _onlineSearchResults.value = tracks.map { savedMap[it.id] ?: it }
+            }.onFailure { err ->
+                _onlineSearchError.value = err.message ?: "Error al buscar. Revisa tu conexión."
+            }
         }
     }
 
@@ -131,12 +222,20 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
+        if (query.isBlank()) {
+            _onlineSearchResults.value = emptyList()
+            _onlineSearchError.value = null
+        }
     }
 
     fun submitSearch(query: String) {
         _searchQuery.value = query
         if (query.isNotBlank()) {
-            viewModelScope.launch { repository.recordSearch(query) }
+            if (_searchOnlineMode.value) {
+                searchOnline(query)
+            } else {
+                viewModelScope.launch { repository.recordSearch(query) }
+            }
         }
     }
 
@@ -147,7 +246,7 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
     fun clearSearchHistory() {
         viewModelScope.launch {
             repository.clearSearchHistory()
-            _snackbarMessage.emit("Search history cleared")
+            _snackbarMessage.emit("Historial de búsqueda borrado")
         }
     }
 
@@ -160,23 +259,39 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playSong(song: SongEntity, queue: List<SongEntity> = allSongs.value) {
+        viewModelScope.launch {
+            // Ensure online streamed tracks exist in Room before updating play count / likes / lyrics
+            repository.ensureSongSaved(song)
+        }
         playbackController.playSong(song, queue)
     }
 
     fun playAll(songs: List<SongEntity>, shuffle: Boolean = false) {
         if (songs.isEmpty()) return
         val list = if (shuffle) songs.shuffled() else songs
-        playbackController.playSong(list.first(), list)
+        playSong(list.first(), list)
     }
 
     fun playNextInQueue(song: SongEntity) {
+        viewModelScope.launch {
+            repository.ensureSongSaved(song)
+        }
         playbackController.playNextInQueue(song)
-        _snackbarMessage.tryEmit("Queued \"${song.title}\" to play next")
+        _snackbarMessage.tryEmit("\"${song.title}\" agregada como siguiente")
     }
 
     fun toggleLike(song: SongEntity) {
         viewModelScope.launch {
+            repository.ensureSongSaved(song)
+            val newLiked = !song.liked
             repository.toggleLike(song.id, song.liked)
+            // Keep online lists immediately reactive to heart toggles
+            _onlineTrending.value = _onlineTrending.value.map {
+                if (it.id == song.id) it.copy(liked = newLiked) else it
+            }
+            _onlineSearchResults.value = _onlineSearchResults.value.map {
+                if (it.id == song.id) it.copy(liked = newLiked) else it
+            }
         }
     }
 
@@ -187,8 +302,8 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
             val count = repository.scanAndImportLocalMusic()
             _isScanningLocal.value = false
             _snackbarMessage.emit(
-                if (count > 0) "Imported $count audio file(s) from device"
-                else "No extra audio files found on device storage"
+                if (count > 0) "Se importaron $count archivo(s) de audio"
+                else "No se encontraron más archivos de audio en el dispositivo"
             )
         }
     }
@@ -201,7 +316,7 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
         if (name.isBlank()) return
         viewModelScope.launch {
             repository.createPlaylist(name, description)
-            _snackbarMessage.emit("Playlist \"$name\" created")
+            _snackbarMessage.emit("Playlist \"$name\" creada")
         }
     }
 
@@ -209,21 +324,23 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
         if (name.isBlank()) return
         viewModelScope.launch {
             repository.updatePlaylist(playlistId, name, description)
-            _snackbarMessage.emit("Playlist updated")
+            _snackbarMessage.emit("Playlist actualizada")
         }
     }
 
     fun deletePlaylist(playlistId: String) {
         viewModelScope.launch {
             repository.deletePlaylist(playlistId)
-            _snackbarMessage.emit("Playlist deleted")
+            _snackbarMessage.emit("Playlist eliminada")
         }
     }
 
     fun addSongToPlaylist(playlistId: String, song: SongEntity, playlistName: String) {
         viewModelScope.launch {
+            // Required to satisfy Room ForeignKey(playlist_songs.songId -> songs.id) for online streams
+            repository.ensureSongSaved(song)
             repository.addSongToPlaylist(playlistId, song.id)
-            _snackbarMessage.emit("Added to \"$playlistName\"")
+            _snackbarMessage.emit("Agregada a \"$playlistName\"")
         }
     }
 
@@ -240,22 +357,35 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Lyrics
+    private fun autoFetchLyricsQuietly(song: SongEntity) {
+        if (!autoFetchedLyricsIds.add(song.id)) return
+        viewModelScope.launch {
+            val existing = repository.observeLyrics(song.id).first()
+            if (existing == null) {
+                repository.ensureSongSaved(song)
+                repository.fetchOnlineLyrics(song)
+            }
+        }
+    }
+
     fun fetchOnlineLyrics(song: SongEntity) {
         if (_isFetchingLyrics.value) return
         viewModelScope.launch {
             _isFetchingLyrics.value = true
+            repository.ensureSongSaved(song)
             val result = repository.fetchOnlineLyrics(song)
             _isFetchingLyrics.value = false
             result.onSuccess {
-                _snackbarMessage.emit("Synced lyrics loaded from LRCLib")
+                _snackbarMessage.emit("Letras sincronizadas cargadas desde LRCLib")
             }.onFailure { err ->
-                _snackbarMessage.emit(err.message ?: "Could not find lyrics online")
+                _snackbarMessage.emit(err.message ?: "No se encontraron letras en línea")
             }
         }
     }
 
     fun adjustLyricsOffset(song: SongEntity, deltaMs: Int) {
         viewModelScope.launch {
+            repository.ensureSongSaved(song)
             repository.updateLyricsOffset(song.id, song.lyricsOffsetMs + deltaMs)
         }
     }
@@ -263,14 +393,22 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
     fun saveCustomLyrics(songId: String, text: String) {
         viewModelScope.launch {
             repository.saveCustomLyrics(songId, text)
-            _snackbarMessage.emit("Lyrics saved")
+            _snackbarMessage.emit("Letras guardadas")
         }
     }
 
     fun clearLyricsCache() {
         viewModelScope.launch {
+            autoFetchedLyricsIds.clear()
             repository.clearAllLyrics()
-            _snackbarMessage.emit("Lyrics cache cleared")
+            _snackbarMessage.emit("Caché de letras borrada")
+        }
+    }
+
+    fun exportLibraryCsv(onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            val csv = repository.buildLibraryCsv(allSongs.value)
+            onReady(csv)
         }
     }
 
@@ -330,14 +468,14 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
             )
             fxEngine.updateState(presetId = id)
             persistFx()
-            _snackbarMessage.emit("Saved preset \"$name\"")
+            _snackbarMessage.emit("Preajuste \"$name\" guardado")
         }
     }
 
     fun deleteCustomEqPreset(id: String) {
         viewModelScope.launch {
             repository.deleteCustomEqPreset(id)
-            _snackbarMessage.emit("Preset deleted")
+            _snackbarMessage.emit("Preajuste eliminado")
         }
     }
 
@@ -364,6 +502,28 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.setDynamicAccent(enabled) }
     }
 
+    fun setAmbientGlowStrength(value: Float) {
+        viewModelScope.launch { repository.setAmbientGlowStrength(value) }
+    }
+
+    fun setTextOutlineEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setTextOutlineEnabled(enabled) }
+    }
+
+    fun setShowAudioBadges(enabled: Boolean) {
+        viewModelScope.launch { repository.setShowAudioBadges(enabled) }
+    }
+
+    fun setSkipSilence(enabled: Boolean) {
+        playbackController.setSkipSilence(enabled)
+        viewModelScope.launch { repository.setSkipSilence(enabled) }
+    }
+
+    fun setCrossfadeSeconds(seconds: Int) {
+        playbackController.setCrossfadeSeconds(seconds)
+        viewModelScope.launch { repository.setCrossfadeSeconds(seconds) }
+    }
+
     fun setLoudnessNormalize(enabled: Boolean) {
         viewModelScope.launch {
             repository.setLoudnessNormalize(enabled)
@@ -372,15 +532,29 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setDefaultSpeed(speed: Float) {
+        playbackController.setPlaybackSpeed(speed)
+        viewModelScope.launch { repository.setDefaultSpeed(speed) }
+    }
+
+    fun setAutoplayQueue(enabled: Boolean) {
+        playbackController.setAutoplayQueue(enabled)
+        viewModelScope.launch { repository.setAutoplayQueue(enabled) }
+    }
+
+    fun setKeepScreenOn(enabled: Boolean) {
+        viewModelScope.launch { repository.setKeepScreenOn(enabled) }
+    }
+
+    fun setVinylModeDefault(enabled: Boolean) {
+        viewModelScope.launch { repository.setVinylModeDefault(enabled) }
+    }
+
     fun setLyricsFontSize(sizeSp: Float) {
         viewModelScope.launch { repository.setLyricsFontSize(sizeSp) }
     }
 
-    fun setAutoplayQueue(enabled: Boolean) {
-        viewModelScope.launch { repository.setAutoplayQueue(enabled) }
-    }
-
-    fun setShowAudioBadges(enabled: Boolean) {
-        viewModelScope.launch { repository.setShowAudioBadges(enabled) }
+    fun setAutoFetchLyrics(enabled: Boolean) {
+        viewModelScope.launch { repository.setAutoFetchLyrics(enabled) }
     }
 }

@@ -1,6 +1,7 @@
 package com.kalin.music.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,12 +24,21 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -48,19 +58,31 @@ import com.kalin.music.data.db.SongEntity
 import com.kalin.music.playback.PlaybackUiState
 import com.kalin.music.ui.components.ArtworkImage
 import com.kalin.music.ui.components.EmptyStateCard
+import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.SectionHeader
 import com.kalin.music.ui.components.SongRow
+import com.kalin.music.ui.theme.AquaAbyss
+import com.kalin.music.ui.theme.ElectricCyan
+import com.kalin.music.ui.theme.FrostedBorder
+import com.kalin.music.ui.theme.FrostedGlass
 
 @Composable
 fun SearchScreen(
     query: String,
+    onlineMode: Boolean,
     allSongs: List<SongEntity>,
+    onlineTrending: List<SongEntity>,
+    onlineResults: List<SongEntity>,
+    isSearchingOnline: Boolean,
+    onlineSearchError: String?,
     playlists: List<PlaylistWithSongs>,
     history: List<SearchHistoryEntity>,
     playback: PlaybackUiState,
     showAudioBadges: Boolean,
+    onSetOnlineMode: (Boolean) -> Unit,
     onQueryChange: (String) -> Unit,
     onSubmitQuery: (String) -> Unit,
+    onSearchOnline: (String) -> Unit,
     onDeleteHistoryItem: (String) -> Unit,
     onClearHistory: () -> Unit,
     onPlaySong: (SongEntity, List<SongEntity>) -> Unit,
@@ -88,26 +110,18 @@ fun SearchScreen(
     }
 
     val moods = listOf(
-        Triple("Ambient", "Deep electric pads", listOf(Color(0xFF04249B), Color(0xFF030615))),
-        Triple("Lo-Fi", "Midnight cobalt tape", listOf(Color(0xFF0D62E4), Color(0xFF061124))),
-        Triple("Electronic", "Crisp neon cyan", listOf(Color(0xFF159DEE), Color(0xFF071A38))),
-        Triple("Chillwave", "Arctic ice echoes", listOf(Color(0xFF1759A2), Color(0xFF050D22))),
-        Triple("Acoustic", "Chrome morning tones", listOf(Color(0xFF3CC1E7), Color(0xFF091C5B))),
-        Triple("Local", "Imported device audio", listOf(Color(0xFF3854B8), Color(0xFF040B1F))),
+        Triple("Electrónica", "Electronic", listOf(Color(0x6615E2DF), Color(0x55084D5B))),
+        Triple("Hip-Hop / Rap", "Hip-Hop/Rap", listOf(Color(0x667C3AED), Color(0x550B4E5C))),
+        Triple("Ambient", "Ambient", listOf(Color(0x660EA5E9), Color(0x55073E4B))),
+        Triple("Lo-Fi", "Lo-Fi", listOf(Color(0x6622D3EE), Color(0x550A5463))),
+        Triple("Pop", "Pop", listOf(Color(0x6638BDF8), Color(0x55084857))),
+        Triple("Rock", "Rock", listOf(Color(0x668B5CF6), Color(0x55073B47))),
     )
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF0A225A).copy(alpha = 0.65f),
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.background,
-                    )
-                )
-            ),
+            .background(Color.Transparent),
         contentPadding = PaddingValues(bottom = contentBottomPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -118,48 +132,130 @@ fun SearchScreen(
                     .statusBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 12.dp),
             ) {
-                com.kalin.music.ui.components.GlowingOutlinedText(
-                    text = "Search",
+                GlowingOutlinedText(
+                    text = "Buscar",
                     style = MaterialTheme.typography.headlineLarge,
-                    fillColor = com.kalin.music.ui.theme.ChromeSilver,
-                    glowColor = com.kalin.music.ui.theme.ElectricCyan,
-                    strokeWidthDp = 1.6.dp,
-                    glowRadius = 14f,
+                    fillColor = Color.White,
+                    glowColor = ElectricCyan,
+                    strokeWidthDp = 1.9.dp,
+                    glowRadius = 10f,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (onlineMode) "Catálogo completo gratis (Audius, sin cuenta)" else "Canciones, álbumes y playlists locales",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFD9F7FA),
                 )
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    placeholder = { Text("Songs, artists, albums, or moods...") },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { onQueryChange("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        placeholder = {
+                            Text(
+                                text = if (onlineMode) "Busca artistas o canciones en línea..." else "Canciones, artistas, álbumes...",
+                                color = Color(0xCCD5F3F7),
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White) },
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { onQueryChange("") }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Limpiar búsqueda", tint = Color.White)
+                                }
                             }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onSubmitQuery(query) }),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color(0x45063D4A),
+                            unfocusedContainerColor = Color(0x36063D4A),
+                            focusedBorderColor = Color.White,
+                            unfocusedBorderColor = FrostedBorder,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("search_input_field"),
+                    )
+                    if (onlineMode) {
+                        Button(
+                            onClick = { onSearchOnline(query) },
+                            enabled = query.isNotBlank() && !isSearchingOnline,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = AquaAbyss,
+                            ),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+                            modifier = Modifier.testTag("search_online_go_button"),
+                        ) {
+                            Icon(Icons.Rounded.Search, contentDescription = "Buscar en línea")
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onSubmitQuery(query) }),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("search_input_field"),
-                )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FilterChip(
+                        selected = onlineMode,
+                        onClick = { onSetOnlineMode(true) },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        label = { Text("En línea (Gratis)") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color(0x30FFFFFF),
+                            labelColor = Color.White,
+                            iconColor = Color.White,
+                            selectedContainerColor = Color.White,
+                            selectedLabelColor = AquaAbyss,
+                            selectedLeadingIconColor = AquaAbyss,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = onlineMode,
+                            borderColor = FrostedBorder.copy(alpha = 0.45f),
+                            selectedBorderColor = Color.White,
+                        ),
+                        modifier = Modifier.testTag("search_mode_online"),
+                    )
+                    FilterChip(
+                        selected = !onlineMode,
+                        onClick = { onSetOnlineMode(false) },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.LibraryMusic, contentDescription = null, modifier = Modifier.size(18.dp))
+                        },
+                        label = { Text("Mi biblioteca") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color(0x30FFFFFF),
+                            labelColor = Color.White,
+                            iconColor = Color.White,
+                            selectedContainerColor = Color.White,
+                            selectedLabelColor = AquaAbyss,
+                            selectedLeadingIconColor = AquaAbyss,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = !onlineMode,
+                            borderColor = FrostedBorder.copy(alpha = 0.45f),
+                            selectedBorderColor = Color.White,
+                        ),
+                        modifier = Modifier.testTag("search_mode_library"),
+                    )
+                }
             }
         }
 
         if (q.isEmpty()) {
             if (history.isNotEmpty()) {
                 item {
-                    SectionHeader(title = "Recent Searches", actionLabel = "Clear", onAction = onClearHistory)
+                    SectionHeader(title = "Búsquedas recientes", actionLabel = "Borrar", onAction = onClearHistory)
                 }
                 items(history, key = { it.query }) { entry ->
                     Row(
@@ -172,20 +268,21 @@ fun SearchScreen(
                         Icon(
                             imageVector = Icons.Rounded.History,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = Color(0xFFD9F7FA),
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(12.dp))
                         Text(
                             text = entry.query,
                             style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White,
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(onClick = { onDeleteHistoryItem(entry.query) }) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Remove ${entry.query}",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                contentDescription = "Quitar ${entry.query}",
+                                tint = Color(0xFFD9F7FA),
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -193,7 +290,7 @@ fun SearchScreen(
                 }
             }
 
-            item { SectionHeader(title = "Browse Moods & Genres") }
+            item { SectionHeader(title = "Explorar géneros") }
             item {
                 Column(
                     modifier = Modifier.padding(horizontal = 20.dp),
@@ -201,33 +298,142 @@ fun SearchScreen(
                 ) {
                     moods.chunked(2).forEach { pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            pair.forEach { (title, sub, colors) ->
+                            pair.forEach { (label, searchTerm, colors) ->
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(92.dp)
+                                        .height(88.dp)
                                         .clip(RoundedCornerShape(20.dp))
                                         .background(Brush.linearGradient(colors))
-                                        .clickable { onSubmitQuery(title) }
+                                        .border(1.dp, FrostedBorder.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                                        .clickable { onSubmitQuery(searchTerm) }
                                         .padding(14.dp),
                                 ) {
-                                    Column(
-                                        modifier = Modifier.align(Alignment.BottomStart),
-                                    ) {
-                                        Text(
-                                            text = title,
+                                    Column(modifier = Modifier.align(Alignment.BottomStart)) {
+                                        GlowingOutlinedText(
+                                            text = label,
                                             style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
+                                            fillColor = Color.White,
+                                            glowColor = ElectricCyan,
+                                            strokeWidthDp = 1.4.dp,
+                                            glowRadius = 6f,
                                         )
                                         Text(
-                                            text = sub,
+                                            text = "Explorar pistas",
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = Color.White.copy(alpha = 0.78f),
+                                            color = Color(0xFFE0FAFC),
                                         )
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            if (onlineMode && onlineTrending.isNotEmpty()) {
+                item { SectionHeader(title = "En tendencia ahora") }
+                items(onlineTrending.take(8), key = { "search_trend_${it.id}" }) { song ->
+                    Box(modifier = Modifier.padding(horizontal = 12.dp)) {
+                        SongRow(
+                            song = song,
+                            isCurrent = playback.currentSong?.id == song.id,
+                            isPlaying = playback.isPlaying,
+                            showAudioBadge = showAudioBadges,
+                            onClick = { onPlaySong(song, onlineTrending) },
+                            onToggleLike = { onToggleLike(song) },
+                            onPlayNext = { onPlayNext(song) },
+                            onAddToPlaylist = { onAddToPlaylist(song) },
+                        )
+                    }
+                }
+            }
+        } else if (onlineMode) {
+            when {
+                isSearchingOnline -> {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 36.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CircularProgressIndicator(color = Color.White)
+                                Text(
+                                    text = "Buscando \"$q\" en Audius...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color(0xFFD9F7FA),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                onlineSearchError != null -> {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = FrostedGlass,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .border(1.dp, FrostedBorder.copy(alpha = 0.55f), RoundedCornerShape(20.dp)),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text("No se pudo buscar en línea", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                Text(
+                                    text = onlineSearchError,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color(0xFFD9F7FA),
+                                )
+                                Button(
+                                    onClick = { onSearchOnline(q) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = AquaAbyss),
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Reintentar")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                onlineResults.isEmpty() -> {
+                    item {
+                        Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                            EmptyStateCard(
+                                title = "Buscar \"$q\" en línea",
+                                subtitle = "Toca el botón de búsqueda o presiona Enter en tu teclado para reproducir pistas completas gratis desde Audius.",
+                                icon = Icons.Rounded.Public,
+                                actionLabel = "Buscar en Audius",
+                                onAction = { onSearchOnline(q) },
+                            )
+                        }
+                    }
+                }
+
+                else -> {
+                    item { SectionHeader(title = "Resultados en línea (${onlineResults.size})") }
+                    items(onlineResults, key = { "online_${it.id}" }) { song ->
+                        Box(modifier = Modifier.padding(horizontal = 12.dp)) {
+                            SongRow(
+                                song = song,
+                                isCurrent = playback.currentSong?.id == song.id,
+                                isPlaying = playback.isPlaying,
+                                showAudioBadge = showAudioBadges,
+                                onClick = { onPlaySong(song, onlineResults) },
+                                onToggleLike = { onToggleLike(song) },
+                                onPlayNext = { onPlayNext(song) },
+                                onAddToPlaylist = { onAddToPlaylist(song) },
+                            )
                         }
                     }
                 }
@@ -237,9 +443,14 @@ fun SearchScreen(
                 item {
                     Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                         EmptyStateCard(
-                            title = "No results for \"$q\"",
-                            subtitle = "Try searching another title, artist, album, or import audio files from your device in Library.",
+                            title = "Sin resultados locales para \"$q\"",
+                            subtitle = "Cambia a En línea (Gratis) para buscar en Audius o escanea música de tu teléfono en Biblioteca.",
                             icon = Icons.Rounded.Search,
+                            actionLabel = "Buscar en línea",
+                            onAction = {
+                                onSetOnlineMode(true)
+                                onSearchOnline(q)
+                            },
                         )
                     }
                 }
@@ -263,18 +474,18 @@ fun SearchScreen(
                             )
                             Spacer(Modifier.width(12.dp))
                             Column {
-                                Text(pw.playlist.name, style = MaterialTheme.typography.titleMedium)
+                                Text(pw.playlist.name, style = MaterialTheme.typography.titleMedium, color = Color.White)
                                 Text(
-                                    "${pw.songs.size} track(s)",
+                                    "${pw.songs.size} pista(s)",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = Color(0xFFD9F7FA),
                                 )
                             }
                         }
                     }
                 }
                 if (matchingSongs.isNotEmpty()) {
-                    item { SectionHeader(title = "Tracks (${matchingSongs.size})") }
+                    item { SectionHeader(title = "Pistas en biblioteca (${matchingSongs.size})") }
                     items(matchingSongs, key = { it.id }) { song ->
                         Box(modifier = Modifier.padding(horizontal = 12.dp)) {
                             SongRow(

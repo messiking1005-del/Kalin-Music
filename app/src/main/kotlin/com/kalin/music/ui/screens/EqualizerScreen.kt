@@ -4,14 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -21,8 +18,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -30,8 +27,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,8 +45,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kalin.music.data.db.EqPresetEntity
 import com.kalin.music.playback.AudioFxState
+import com.kalin.music.ui.components.AnimatedGlassCircleButton
 import com.kalin.music.ui.components.AudioFormatBadge
+import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.SaveEqPresetDialog
+import com.kalin.music.ui.theme.AquaAbyss
+import com.kalin.music.ui.theme.ElectricCyan
+import com.kalin.music.ui.theme.FrostedBorder
+import com.kalin.music.ui.theme.FrostedGlass
+import com.kalin.music.ui.theme.NeonAqua
+import com.kalin.music.ui.theme.NeonPurple
 import java.util.Locale
 
 @Composable
@@ -73,6 +80,12 @@ fun EqualizerScreen(
     BackHandler(onBack = onBack)
     var showSaveDialog by remember { mutableStateOf(false) }
 
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = Color.White,
+        activeTrackColor = NeonAqua,
+        inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+    )
+
     if (showSaveDialog) {
         SaveEqPresetDialog(
             onDismiss = { showSaveDialog = false },
@@ -86,15 +99,7 @@ fun EqualizerScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF0A225A).copy(alpha = 0.65f),
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.background,
-                    )
-                )
-            ),
+            .background(Color.Transparent),
         contentPadding = PaddingValues(bottom = contentBottomPadding),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -103,47 +108,69 @@ fun EqualizerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    AnimatedGlassCircleButton(
+                        icon = Icons.Rounded.ChevronLeft,
+                        contentDescription = "Volver",
+                        onClick = onBack,
+                        sizeDp = 42.dp,
+                        iconSizeDp = 24.dp,
+                    )
                     Column {
-                        com.kalin.music.ui.components.GlowingOutlinedText(
-                            text = "Audio Lab & EQ",
+                        GlowingOutlinedText(
+                            text = "Ecualizador",
                             style = MaterialTheme.typography.headlineMedium,
-                            fillColor = com.kalin.music.ui.theme.ChromeSilver,
-                            glowColor = com.kalin.music.ui.theme.ElectricCyan,
-                            strokeWidthDp = 1.5.dp,
-                            glowRadius = 13f,
+                            fillColor = Color.White,
+                            glowColor = ElectricCyan,
+                            strokeWidthDp = 1.7.dp,
+                            glowRadius = 9f,
                         )
                         AudioFormatBadge(
-                            label = if (fxState.hardwareAttached) "DSP SESSION ACTIVE" else "READY ON PLAY",
+                            label = if (fxState.hardwareAttached) "DSP ACTIVO" else "LISTO AL REPRODUCIR",
                         )
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { showSaveDialog = true }) {
-                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = "Save EQ preset")
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AnimatedGlassCircleButton(
+                        icon = Icons.Rounded.BookmarkAdd,
+                        contentDescription = "Guardar preajuste EQ",
+                        onClick = { showSaveDialog = true },
+                        sizeDp = 40.dp,
+                        iconSizeDp = 20.dp,
+                    )
                     Switch(
                         checked = fxState.enabled,
                         onCheckedChange = onToggleEnabled,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = NeonPurple,
+                            uncheckedThumbColor = Color(0xFFD5F3F7),
+                            uncheckedTrackColor = Color(0x45043540),
+                            uncheckedBorderColor = FrostedBorder.copy(alpha = 0.5f),
+                        ),
                         modifier = Modifier.testTag("eq_master_switch"),
                     )
                 }
             }
         }
 
-        // Preset selector row
+        // Preajustes
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Presets",
+                GlowingOutlinedText(
+                    text = "Preajustes",
                     style = MaterialTheme.typography.titleLarge,
+                    fillColor = Color.White,
+                    glowColor = ElectricCyan,
+                    strokeWidthDp = 1.3.dp,
+                    glowRadius = 7f,
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
                 LazyRow(
@@ -158,20 +185,26 @@ fun EqualizerScreen(
                             label = { Text(preset.name) },
                             trailingIcon = if (!preset.isBuiltIn) {
                                 {
-                                    IconButton(
-                                        onClick = { onDeletePreset(preset.id) },
-                                    ) {
+                                    IconButton(onClick = { onDeletePreset(preset.id) }) {
                                         Icon(
                                             Icons.Rounded.Close,
-                                            contentDescription = "Delete preset ${preset.name}",
+                                            contentDescription = "Eliminar preajuste ${preset.name}",
                                             modifier = Modifier.size(16.dp),
                                         )
                                     }
                                 }
                             } else null,
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                selectedLabelColor = Color.White,
+                                containerColor = Color(0x30FFFFFF),
+                                labelColor = Color.White,
+                                selectedContainerColor = Color.White,
+                                selectedLabelColor = AquaAbyss,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = FrostedBorder.copy(alpha = 0.45f),
+                                selectedBorderColor = Color.White,
                             ),
                         )
                     }
@@ -179,21 +212,21 @@ fun EqualizerScreen(
             }
         }
 
-        // 5-Band Graphic Equalizer Card
+        // Ecualizador gráfico de 5 bandas
         item {
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = FrostedGlass,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)),
+                    .border(1.dp, FrostedBorder.copy(alpha = 0.55f), RoundedCornerShape(24.dp)),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("5-Band Equalizer", style = MaterialTheme.typography.titleLarge)
+                    Text("Ecualizador de 5 bandas", style = MaterialTheme.typography.titleLarge, color = Color.White)
                     fxState.bandLabels.forEachIndexed { idx, label ->
                         val valMb = fxState.bandLevelsMb.getOrElse(idx) { 0 }
                         val db = valMb / 100f
@@ -204,7 +237,7 @@ fun EqualizerScreen(
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.secondary,
+                                color = NeonAqua,
                                 modifier = Modifier.width(56.dp),
                             )
                             Slider(
@@ -212,11 +245,13 @@ fun EqualizerScreen(
                                 onValueChange = { onBandChange(idx, it.toInt()) },
                                 valueRange = fxState.bandRangeMinMb.toFloat()..fxState.bandRangeMaxMb.toFloat(),
                                 enabled = fxState.enabled,
+                                colors = sliderColors,
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
                                 text = String.format(Locale.US, "%+.1f dB", db),
                                 style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
                                 modifier = Modifier.width(54.dp),
                             )
                         }
@@ -225,40 +260,41 @@ fun EqualizerScreen(
             }
         }
 
-        // Bass Boost & Loudness Enhancer Card
+        // Dinámica y graves
         item {
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = FrostedGlass,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)),
+                    .border(1.dp, FrostedBorder.copy(alpha = 0.55f), RoundedCornerShape(24.dp)),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Dynamics & Warmth", style = MaterialTheme.typography.titleLarge)
+                    Text("Dinámica y graves", style = MaterialTheme.typography.titleLarge, color = Color.White)
                     Column {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Bass Boost", style = MaterialTheme.typography.titleMedium)
-                            Text("${fxState.bassBoostStrength / 10}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text("Refuerzo de bajos", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            Text("${fxState.bassBoostStrength / 10}%", style = MaterialTheme.typography.labelMedium, color = NeonAqua)
                         }
                         Slider(
                             value = fxState.bassBoostStrength.toFloat(),
                             onValueChange = { onBassBoostChange(it.toInt()) },
                             valueRange = 0f..1000f,
                             enabled = fxState.enabled,
+                            colors = sliderColors,
                         )
                     }
                     Column {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Loudness Gain", style = MaterialTheme.typography.titleMedium)
+                            Text("Ganancia de volumen", style = MaterialTheme.typography.titleMedium, color = Color.White)
                             Text(
                                 String.format(Locale.US, "+%.1f dB", fxState.loudnessGainMb / 100f),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = NeonAqua,
                             )
                         }
                         Slider(
@@ -266,37 +302,47 @@ fun EqualizerScreen(
                             onValueChange = { onLoudnessChange(it.toInt()) },
                             valueRange = 0f..1500f,
                             enabled = fxState.enabled,
+                            colors = sliderColors,
                         )
                     }
                 }
             }
         }
 
-        // Reverb Presets Card
+        // Reverberación
         item {
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = FrostedGlass,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)),
+                    .border(1.dp, FrostedBorder.copy(alpha = 0.55f), RoundedCornerShape(24.dp)),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("Room Reverb", style = MaterialTheme.typography.titleLarge)
+                    Text("Reverberación de sala", style = MaterialTheme.typography.titleLarge, color = Color.White)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(reverbNames.indices.toList()) { idx ->
+                            val selected = fxState.reverbPreset == idx
                             FilterChip(
-                                selected = fxState.reverbPreset == idx,
+                                selected = selected,
                                 onClick = { onReverbChange(idx) },
                                 enabled = fxState.enabled,
                                 label = { Text(reverbNames[idx]) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                    selectedLabelColor = Color.White,
+                                    containerColor = Color(0x30FFFFFF),
+                                    labelColor = Color.White,
+                                    selectedContainerColor = Color.White,
+                                    selectedLabelColor = AquaAbyss,
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = fxState.enabled,
+                                    selected = selected,
+                                    borderColor = FrostedBorder.copy(alpha = 0.45f),
+                                    selectedBorderColor = Color.White,
                                 ),
                             )
                         }
@@ -305,34 +351,34 @@ fun EqualizerScreen(
             }
         }
 
-        // Tempo / Speed & Pitch
+        // Velocidad y tono
         item {
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = FrostedGlass,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)),
+                    .border(1.dp, FrostedBorder.copy(alpha = 0.55f), RoundedCornerShape(24.dp)),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Tempo & Pitch", style = MaterialTheme.typography.titleLarge)
+                    Text("Velocidad y tono", style = MaterialTheme.typography.titleLarge, color = Color.White)
                     Column {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Playback Speed", style = MaterialTheme.typography.titleMedium)
-                            Text(String.format(Locale.US, "%.2fx", speed), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text("Velocidad de reproducción", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            Text(String.format(Locale.US, "%.2fx", speed), style = MaterialTheme.typography.labelMedium, color = NeonAqua)
                         }
-                        Slider(value = speed, onValueChange = onSpeedChange, valueRange = 0.5f..2.0f)
+                        Slider(value = speed, onValueChange = onSpeedChange, valueRange = 0.5f..2.0f, colors = sliderColors)
                     }
                     Column {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Pitch", style = MaterialTheme.typography.titleMedium)
-                            Text(String.format(Locale.US, "%.2fx", pitch), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text("Tono (Pitch)", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            Text(String.format(Locale.US, "%.2fx", pitch), style = MaterialTheme.typography.labelMedium, color = NeonAqua)
                         }
-                        Slider(value = pitch, onValueChange = onPitchChange, valueRange = 0.75f..1.5f)
+                        Slider(value = pitch, onValueChange = onPitchChange, valueRange = 0.75f..1.5f, colors = sliderColors)
                     }
                 }
             }

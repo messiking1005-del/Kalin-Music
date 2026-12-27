@@ -35,13 +35,13 @@ class KalinRepository(private val context: Context) {
 
     suspend fun initializeLibraryIfNeeded() {
         val builtInPresets = listOf(
-            EqPresetEntity("flat", "Flat", "0,0,0,0,0", 0, 0, 0, true),
-            EqPresetEntity("bass", "Bass Boost", "700,450,50,0,100", 650, 200, 0, true),
-            EqPresetEntity("vocal", "Vocal Clarity", "-200,50,450,600,250", 100, 150, 1, true),
-            EqPresetEntity("warm_vinyl", "Warm Vinyl", "400,250,0,-150,-300", 300, 100, 2, true),
-            EqPresetEntity("late_night", "Late Night", "350,150,-100,200,300", 250, 400, 4, true),
-            EqPresetEntity("electronic", "Electronic", "550,250,-100,300,500", 500, 250, 3, true),
-            EqPresetEntity("acoustic", "Acoustic", "250,150,100,300,350", 120, 0, 1, true),
+            EqPresetEntity("flat", "Plano", "0,0,0,0,0", 0, 0, 0, true),
+            EqPresetEntity("bass", "Más bajos", "700,450,50,0,100", 650, 200, 0, true),
+            EqPresetEntity("vocal", "Voces claras", "-200,50,450,600,250", 100, 150, 1, true),
+            EqPresetEntity("warm_vinyl", "Vinilo cálido", "400,250,0,-150,-300", 300, 100, 2, true),
+            EqPresetEntity("late_night", "Noche", "350,150,-100,200,300", 250, 400, 4, true),
+            EqPresetEntity("electronic", "Electrónica", "550,250,-100,300,500", 500, 250, 3, true),
+            EqPresetEntity("acoustic", "Acústico", "250,150,100,300,350", 120, 0, 1, true),
         )
         dao.insertEqPresetsIgnore(builtInPresets)
 
@@ -58,10 +58,10 @@ class KalinRepository(private val context: Context) {
             dao.upsertPlaylist(
                 PlaylistEntity(
                     id = "pl_late_night",
-                    name = "Late Night Drift",
-                    description = "Deep neon cyan ambient loops and rain-soaked lo-fi cuts.",
+                    name = "Noche Turquesa",
+                    description = "Ritmos ambientales suaves y vibras lo-fi nocturnas.",
                     artworkUri = "android.resource://${context.packageName}/drawable/img_cover_midnight",
-                    accentHex = 0xFF159DEEL,
+                    accentHex = 0xFF15D8D6L,
                 )
             )
             val ids = listOf("sample_obsidian_drift", "sample_velvet_rain", "sample_lavender_echoes")
@@ -73,10 +73,10 @@ class KalinRepository(private val context: Context) {
             dao.upsertPlaylist(
                 PlaylistEntity(
                     id = "pl_prism_focus",
-                    name = "Focus Spectrum",
-                    description = "Crisp electronic pulses and bright chrome textures.",
+                    name = "Enfoque Neón",
+                    description = "Pulsos electrónicos nítidos y texturas brillantes.",
                     artworkUri = "android.resource://${context.packageName}/drawable/img_cover_prism",
-                    accentHex = 0xFF0D62E4L,
+                    accentHex = 0xFF7C3AEDL,
                 )
             )
             val ids = listOf("sample_prism_horizon", "sample_neon_transit", "sample_slate_morning")
@@ -206,13 +206,45 @@ class KalinRepository(private val context: Context) {
     fun getSamplesDiskBytes(): Long = SampleAudioGenerator.getSamplesDiskBytes(context)
     suspend fun getLocalFileCount(): Int = dao.getLocalFileCount()
 
+    // Online catalog (free, no login, Audius API v1)
+    suspend fun fetchOnlineTrending(genre: String? = null): Result<List<SongEntity>> =
+        com.kalin.music.data.online.AudiusClient.fetchTrending(genre)
+
+    suspend fun searchOnlineTracks(query: String): Result<List<SongEntity>> =
+        com.kalin.music.data.online.AudiusClient.searchTracks(query)
+
+    suspend fun ensureSongSaved(song: SongEntity) {
+        if (dao.getSongById(song.id) == null) {
+            dao.upsertSong(song)
+        }
+    }
+
+    suspend fun buildLibraryCsv(songs: List<SongEntity>): String {
+        val sb = StringBuilder("Título,Artista,Álbum,Género,DuraciónSeg,Formato,Favorita\n")
+        songs.forEach { s ->
+            fun esc(v: String) = "\"" + v.replace("\"", "\"\"") + "\""
+            sb.append(
+                "${esc(s.title)},${esc(s.artist)},${esc(s.album)},${esc(s.genre)},${s.durationMs / 1000L},${s.formatLabel},${if (s.liked) "Sí" else "No"}\n"
+            )
+        }
+        return sb.toString()
+    }
+
     // Preferences pass-through
     suspend fun setThemeMode(mode: ThemeMode) = prefs.setThemeMode(mode)
     suspend fun setDynamicAccent(enabled: Boolean) = prefs.setDynamicAccent(enabled)
-    suspend fun setLoudnessNormalize(enabled: Boolean) = prefs.setLoudnessNormalize(enabled)
-    suspend fun setLyricsFontSize(sizeSp: Float) = prefs.setLyricsFontSize(sizeSp)
-    suspend fun setAutoplayQueue(enabled: Boolean) = prefs.setAutoplayQueue(enabled)
+    suspend fun setAmbientGlowStrength(value: Float) = prefs.setAmbientGlowStrength(value)
+    suspend fun setTextOutlineEnabled(enabled: Boolean) = prefs.setTextOutlineEnabled(enabled)
     suspend fun setShowAudioBadges(enabled: Boolean) = prefs.setShowAudioBadges(enabled)
+    suspend fun setSkipSilence(enabled: Boolean) = prefs.setSkipSilence(enabled)
+    suspend fun setCrossfadeSeconds(seconds: Int) = prefs.setCrossfadeSeconds(seconds)
+    suspend fun setLoudnessNormalize(enabled: Boolean) = prefs.setLoudnessNormalize(enabled)
+    suspend fun setDefaultSpeed(speed: Float) = prefs.setDefaultSpeed(speed)
+    suspend fun setAutoplayQueue(enabled: Boolean) = prefs.setAutoplayQueue(enabled)
+    suspend fun setKeepScreenOn(enabled: Boolean) = prefs.setKeepScreenOn(enabled)
+    suspend fun setVinylModeDefault(enabled: Boolean) = prefs.setVinylModeDefault(enabled)
+    suspend fun setLyricsFontSize(sizeSp: Float) = prefs.setLyricsFontSize(sizeSp)
+    suspend fun setAutoFetchLyrics(enabled: Boolean) = prefs.setAutoFetchLyrics(enabled)
     suspend fun saveEqPrefs(
         enabled: Boolean,
         presetId: String,
