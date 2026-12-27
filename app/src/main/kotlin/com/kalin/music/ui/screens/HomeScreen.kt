@@ -276,7 +276,7 @@ fun HomeScreen(
             }
         }
 
-        // Tendencias en línea (Audius API v1 — gratis y sin iniciar sesión)
+        // Tendencias en línea (YouTube Music — gratis y sin iniciar sesión)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(
@@ -299,7 +299,7 @@ fun HomeScreen(
                                 color = Color.White,
                             )
                             Text(
-                                text = "Cargando pistas completas gratis desde Audius...",
+                                text = "Cargando éxitos desde YouTube Music...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color(0xFFD9F7FA),
                             )

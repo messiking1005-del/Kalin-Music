@@ -16,6 +16,8 @@ import com.kalin.music.data.prefs.UserSettings
 import com.kalin.music.playback.AudioFxState
 import com.kalin.music.playback.PlaybackUiState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -114,6 +116,7 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
     val snackbarMessage: SharedFlow<String> = _snackbarMessage.asSharedFlow()
 
     private val autoFetchedLyricsIds = mutableSetOf<String>()
+    private var onlineSearchJob: Job? = null
 
     val currentLyrics: StateFlow<LyricsEntity?> = playbackState
         .flatMapLatest { st ->
@@ -140,7 +143,7 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
             playbackController.setAutoplayQueue(saved.autoplayQueue)
             playbackController.setPlaybackSpeed(saved.defaultSpeed)
 
-            // Fetch real online trending tracks (free, no login, Audius API v1)
+            // Fetch real online trending tracks (YouTube Music InnerTube, Audius fallback)
             refreshOnlineTrending()
 
             // Keep playback queue metadata synced with Room likes/play counts/lyrics offsets
@@ -184,7 +187,7 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
                     _onlineError.value = "No hay tendencias disponibles en este momento."
                 }
             }.onFailure { err ->
-                _onlineError.value = err.message ?: "No se pudo conectar con Audius."
+                _onlineError.value = err.message ?: "No se pudo conectar con YouTube Music."
             }
         }
     }
@@ -196,12 +199,14 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
     fun searchOnline(query: String) {
         val clean = query.trim()
         _searchQuery.value = query
+        onlineSearchJob?.cancel()
         if (clean.isEmpty()) {
             _onlineSearchResults.value = emptyList()
             _onlineSearchError.value = null
+            _isSearchingOnline.value = false
             return
         }
-        viewModelScope.launch {
+        onlineSearchJob = viewModelScope.launch {
             repository.recordSearch(clean)
             _isSearchingOnline.value = true
             _onlineSearchError.value = null
@@ -211,7 +216,7 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
                 val savedMap = allSongs.value.associateBy { it.id }
                 _onlineSearchResults.value = tracks.map { savedMap[it.id] ?: it }
             }.onFailure { err ->
-                _onlineSearchError.value = err.message ?: "Error al buscar. Revisa tu conexión."
+                _onlineSearchError.value = err.message ?: "Error al buscar en YouTube Music. Revisa tu conexión."
             }
         }
     }
@@ -222,9 +227,28 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
-        if (query.isBlank()) {
+        onlineSearchJob?.cancel()
+        val clean = query.trim()
+        if (clean.isEmpty()) {
             _onlineSearchResults.value = emptyList()
             _onlineSearchError.value = null
+            _isSearchingOnline.value = false
+            return
+        }
+        if (_searchOnlineMode.value && clean.length >= 2) {
+            onlineSearchJob = viewModelScope.launch {
+                delay(450L)
+                _isSearchingOnline.value = true
+                _onlineSearchError.value = null
+                val res = repository.searchOnlineTracks(clean)
+                _isSearchingOnline.value = false
+                res.onSuccess { tracks ->
+                    val savedMap = allSongs.value.associateBy { it.id }
+                    _onlineSearchResults.value = tracks.map { savedMap[it.id] ?: it }
+                }.onFailure { err ->
+                    _onlineSearchError.value = err.message ?: "Error al buscar en YouTube Music. Revisa tu conexión."
+                }
+            }
         }
     }
 

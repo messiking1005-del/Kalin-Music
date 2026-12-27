@@ -2,15 +2,21 @@ package com.kalin.music.playback
 
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.kalin.music.data.db.RepeatModeState
 import com.kalin.music.data.db.SongEntity
+import com.kalin.music.data.online.YouTubeMusicClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +33,7 @@ data class PlaybackUiState(
     val queue: List<SongEntity> = emptyList(),
     val currentIndex: Int = -1,
     val isPlaying: Boolean = false,
+    val isResolvingStream: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
@@ -44,8 +51,9 @@ data class PlaybackUiState(
 
 /**
  * Manages active ExoPlayer playback, queue manipulation, shuffle/repeat, speed/pitch,
- * sleep timer, and real-time audio session attachment for AudioFxEngine.
+ * sleep timer, lazy YouTube Music stream resolution, and AudioFxEngine attachment.
  */
+@OptIn(UnstableApi::class)
 class PlaybackController(
     context: Context,
     val fxEngine: AudioFxEngine,
@@ -69,6 +77,9 @@ class PlaybackController(
 
     private var positionJob: Job? = null
     private var sleepJob: Job? = null
+    private var resolveJob: Job? = null
+    private var singleSourceMode = false
+    private val retriedVideoIds = mutableSetOf<String>()
 
     init {
         player.repeatMode = Player.REPEAT_MODE_ALL
@@ -85,9 +96,17 @@ class PlaybackController(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) {
-                    attachFx()
-                    syncPosition()
+                when (playbackState) {
+                    Player.STATE_READY -> {
+                        attachFx()
+                        syncPosition()
+                    }
+                    Player.STATE_ENDED -> {
+                        if (singleSourceMode) {
+                            handleSingleSourceEnded()
+                        }
+                    }
+                    else -> Unit
                 }
             }
 
@@ -99,6 +118,7 @@ class PlaybackController(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (singleSourceMode) return
                 val idx = player.currentMediaItemIndex
                 val q = _state.value.queue
                 val song = q.getOrNull(idx)
@@ -114,15 +134,38 @@ class PlaybackController(
                 if (song != null) onSongStarted(song)
             }
 
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            override fun onPlayerError(error: PlaybackException) {
+                val song = _state.value.currentSong
+                val ytId = song?.let { YouTubeMusicClient.extractVideoId(it.uri) }
+                if (ytId != null && retriedVideoIds.add(ytId)) {
+                    YouTubeMusicClient.invalidateStream(ytId)
+                    playYouTubeTrack(song, forceRefresh = true)
+                    return
+                }
                 _state.update {
                     it.copy(
                         isPlaying = false,
+                        isResolvingStream = false,
                         errorMessage = error.localizedMessage ?: "No se pudo reproducir este archivo de audio.",
                     )
                 }
             }
         })
+    }
+
+    private fun handleSingleSourceEnded() {
+        val st = _state.value
+        if (!st.autoplayQueue || st.queue.isEmpty()) return
+        when (st.repeatMode) {
+            RepeatModeState.ONE -> {
+                player.seekTo(0L)
+                player.play()
+            }
+            RepeatModeState.ALL -> skipNext()
+            RepeatModeState.OFF -> {
+                if (st.currentIndex < st.queue.lastIndex) skipNext()
+            }
+        }
     }
 
     private fun attachFx() {
@@ -133,10 +176,10 @@ class PlaybackController(
         }
     }
 
-    private fun SongEntity.toMediaItem(): MediaItem =
+    private fun SongEntity.toMediaItem(overrideUri: String = uri): MediaItem =
         MediaItem.Builder()
             .setMediaId(id)
-            .setUri(Uri.parse(uri))
+            .setUri(Uri.parse(overrideUri))
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(title)
@@ -149,6 +192,8 @@ class PlaybackController(
     fun loadInitialQueue(songs: List<SongEntity>) {
         if (_state.value.queue.isNotEmpty() || songs.isEmpty()) return
         val first = songs.first()
+        val hasYt = songs.any { YouTubeMusicClient.extractVideoId(it.uri) != null }
+        singleSourceMode = hasYt
         _state.update {
             it.copy(
                 queue = songs,
@@ -158,16 +203,34 @@ class PlaybackController(
                 positionMs = 0L,
             )
         }
-        player.setMediaItems(songs.map { it.toMediaItem() }, 0, 0L)
-        player.prepare()
-        player.playWhenReady = false
+        if (!hasYt) {
+            player.setMediaItems(songs.map { it.toMediaItem() }, 0, 0L)
+            player.prepare()
+            player.playWhenReady = false
+        }
     }
 
     fun syncSongMetadata(songs: List<SongEntity>) {
         val map = songs.associateBy { it.id }
         _state.update { st ->
-            val updatedQueue = st.queue.map { map[it.id] ?: it }
-            val updatedCurrent = st.currentSong?.let { map[it.id] ?: it }
+            val updatedQueue = st.queue.map { qSong ->
+                val db = map[qSong.id]
+                if (db != null) qSong.copy(
+                    liked = db.liked,
+                    playCount = db.playCount,
+                    lastPlayedAt = db.lastPlayedAt,
+                    lyricsOffsetMs = db.lyricsOffsetMs,
+                ) else qSong
+            }
+            val updatedCurrent = st.currentSong?.let { cur ->
+                val db = map[cur.id]
+                if (db != null) cur.copy(
+                    liked = db.liked,
+                    playCount = db.playCount,
+                    lastPlayedAt = db.lastPlayedAt,
+                    lyricsOffsetMs = db.lyricsOffsetMs,
+                ) else cur
+            }
             st.copy(queue = updatedQueue, currentSong = updatedCurrent)
         }
     }
@@ -175,8 +238,10 @@ class PlaybackController(
     fun playSong(song: SongEntity, queue: List<SongEntity> = _state.value.queue) {
         val effectiveQueue = if (queue.any { it.id == song.id }) queue else listOf(song) + queue
         val targetIndex = effectiveQueue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
-
+        val queueHasYt = effectiveQueue.any { YouTubeMusicClient.extractVideoId(it.uri) != null }
         val sameQueueIds = effectiveQueue.map { it.id } == _state.value.queue.map { it.id }
+
+        resolveJob?.cancel()
         _state.update {
             it.copy(
                 queue = effectiveQueue,
@@ -184,10 +249,28 @@ class PlaybackController(
                 currentSong = song,
                 durationMs = song.durationMs,
                 positionMs = 0L,
+                isResolvingStream = false,
                 errorMessage = null,
             )
         }
 
+        if (YouTubeMusicClient.extractVideoId(song.uri) != null) {
+            singleSourceMode = true
+            retriedVideoIds.remove(YouTubeMusicClient.extractVideoId(song.uri))
+            playYouTubeTrack(song, forceRefresh = false)
+            return
+        }
+
+        if (queueHasYt) {
+            singleSourceMode = true
+            player.setMediaItem(song.toMediaItem())
+            player.prepare()
+            player.playWhenReady = true
+            onSongStarted(song)
+            return
+        }
+
+        singleSourceMode = false
         if (sameQueueIds && player.mediaItemCount == effectiveQueue.size) {
             player.seekTo(targetIndex, 0L)
         } else {
@@ -196,6 +279,62 @@ class PlaybackController(
         }
         player.playWhenReady = true
         onSongStarted(song)
+    }
+
+    private fun playYouTubeTrack(song: SongEntity, forceRefresh: Boolean) {
+        val videoId = YouTubeMusicClient.extractVideoId(song.uri) ?: return
+        resolveJob?.cancel()
+        player.stop()
+        _state.update {
+            it.copy(
+                isPlaying = false,
+                isResolvingStream = true,
+                errorMessage = null,
+            )
+        }
+        resolveJob = scope.launch {
+            val result = YouTubeMusicClient.resolveAudioStream(videoId, forceRefresh = forceRefresh)
+            result.onSuccess { stream ->
+                // Update song badge metadata with the real resolved audio format
+                val enriched = song.copy(
+                    formatLabel = stream.formatLabel,
+                    sampleRateHz = stream.sampleRateHz,
+                    bitrateKbps = stream.bitrateKbps,
+                )
+                _state.update { st ->
+                    st.copy(
+                        isResolvingStream = false,
+                        currentSong = if (st.currentSong?.id == song.id) enriched else st.currentSong,
+                        queue = st.queue.map { if (it.id == song.id) enriched else it },
+                    )
+                }
+                val httpFactory = DefaultHttpDataSource.Factory()
+                    .setUserAgent(stream.userAgent)
+                    .setAllowCrossProtocolRedirects(true)
+                    .setConnectTimeoutMs(12_000)
+                    .setReadTimeoutMs(20_000)
+                    .setDefaultRequestProperties(
+                        mapOf(
+                            "Accept" to "*/*",
+                            "Accept-Language" to "es-419,es;q=0.9,en;q=0.5",
+                        )
+                    )
+                val mediaSource = ProgressiveMediaSource.Factory(httpFactory)
+                    .createMediaSource(enriched.toMediaItem(overrideUri = stream.url))
+                player.setMediaSource(mediaSource)
+                player.prepare()
+                player.playWhenReady = true
+                onSongStarted(enriched)
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        isResolvingStream = false,
+                        isPlaying = false,
+                        errorMessage = err.message ?: "No se pudo obtener el audio de YouTube Music.",
+                    )
+                }
+            }
+        }
     }
 
     fun playNextInQueue(song: SongEntity) {
@@ -207,44 +346,69 @@ class PlaybackController(
         val insertAt = (_state.value.currentIndex + 1).coerceIn(0, current.size)
         val existingIdx = current.indexOfFirst { it.id == song.id }
         if (existingIdx == _state.value.currentIndex) return
+
+        val needsSingle = singleSourceMode || YouTubeMusicClient.extractVideoId(song.uri) != null
         if (existingIdx >= 0) {
             current.removeAt(existingIdx)
             val adj = if (existingIdx < insertAt) insertAt - 1 else insertAt
             current.add(adj, song)
-            player.moveMediaItem(existingIdx, adj)
+            if (!needsSingle && player.mediaItemCount == current.size) {
+                player.moveMediaItem(existingIdx, adj)
+            }
         } else {
             current.add(insertAt, song)
-            player.addMediaItem(insertAt, song.toMediaItem())
+            if (!needsSingle && player.mediaItemCount == current.size - 1) {
+                player.addMediaItem(insertAt, song.toMediaItem())
+            }
         }
+        singleSourceMode = needsSingle
         _state.update { it.copy(queue = current) }
     }
 
     fun removeFromQueue(index: Int) {
         val q = _state.value.queue.toMutableList()
         if (index !in q.indices || q.size <= 1) return
+        val wasCurrent = index == _state.value.currentIndex
         q.removeAt(index)
-        player.removeMediaItem(index)
-        val newIdx = player.currentMediaItemIndex.coerceIn(0, q.lastIndex)
+        val newIdx = when {
+            index < _state.value.currentIndex -> _state.value.currentIndex - 1
+            else -> _state.value.currentIndex.coerceIn(0, q.lastIndex)
+        }
+        if (!singleSourceMode && player.mediaItemCount == q.size + 1) {
+            player.removeMediaItem(index)
+        }
         _state.update { it.copy(queue = q, currentIndex = newIdx, currentSong = q.getOrNull(newIdx)) }
+        if (wasCurrent && singleSourceMode) {
+            q.getOrNull(newIdx)?.let { playSong(it, q) }
+        }
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
         val q = _state.value.queue.toMutableList()
         if (fromIndex !in q.indices || toIndex !in q.indices || fromIndex == toIndex) return
+        val currentId = _state.value.currentSong?.id
         val item = q.removeAt(fromIndex)
         q.add(toIndex, item)
-        player.moveMediaItem(fromIndex, toIndex)
-        _state.update {
-            it.copy(
-                queue = q,
-                currentIndex = player.currentMediaItemIndex.coerceIn(0, q.lastIndex),
-            )
+        if (!singleSourceMode && player.mediaItemCount == q.size) {
+            player.moveMediaItem(fromIndex, toIndex)
         }
+        val newIdx = q.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+        _state.update { it.copy(queue = q, currentIndex = newIdx) }
     }
 
     fun togglePlayPause() {
-        if (_state.value.queue.isEmpty()) return
+        val st = _state.value
+        if (st.queue.isEmpty() || st.isResolvingStream) return
+        if (st.errorMessage != null && st.currentSong != null) {
+            playSong(st.currentSong, st.queue)
+            return
+        }
         if (player.playbackState == Player.STATE_IDLE) {
+            val cur = st.currentSong
+            if (cur != null && YouTubeMusicClient.extractVideoId(cur.uri) != null) {
+                playYouTubeTrack(cur, forceRefresh = false)
+                return
+            }
             player.prepare()
         }
         if (player.isPlaying) {
@@ -261,7 +425,18 @@ class PlaybackController(
     }
 
     fun skipNext() {
-        if (_state.value.queue.isEmpty()) return
+        val st = _state.value
+        if (st.queue.isEmpty()) return
+        if (singleSourceMode) {
+            val nextIdx = if (st.shuffleEnabled && st.queue.size > 1) {
+                val others = st.queue.indices.filter { it != st.currentIndex }
+                others.random()
+            } else {
+                (st.currentIndex + 1) % st.queue.size
+            }
+            playSong(st.queue[nextIdx], st.queue)
+            return
+        }
         if (player.hasNextMediaItem()) {
             player.seekToNextMediaItem()
         } else {
@@ -271,13 +446,22 @@ class PlaybackController(
     }
 
     fun skipPrevious() {
-        if (_state.value.queue.isEmpty()) return
+        val st = _state.value
+        if (st.queue.isEmpty()) return
         if (player.currentPosition > 3500L) {
             player.seekTo(0L)
-        } else if (player.hasPreviousMediaItem()) {
+            player.play()
+            return
+        }
+        if (singleSourceMode) {
+            val prevIdx = if (st.currentIndex > 0) st.currentIndex - 1 else st.queue.lastIndex
+            playSong(st.queue[prevIdx], st.queue)
+            return
+        }
+        if (player.hasPreviousMediaItem()) {
             player.seekToPreviousMediaItem()
         } else {
-            player.seekTo(_state.value.queue.lastIndex.coerceAtLeast(0), 0L)
+            player.seekTo(st.queue.lastIndex.coerceAtLeast(0), 0L)
         }
         player.play()
     }
@@ -402,6 +586,7 @@ class PlaybackController(
     }
 
     fun release() {
+        resolveJob?.cancel()
         stopPositionUpdates()
         sleepJob?.cancel()
         fxEngine.release()

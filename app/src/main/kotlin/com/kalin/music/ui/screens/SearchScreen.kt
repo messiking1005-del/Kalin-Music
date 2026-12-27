@@ -142,7 +142,7 @@ fun SearchScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = if (onlineMode) "Catálogo completo gratis (Audius, sin cuenta)" else "Canciones, álbumes y playlists locales",
+                    text = if (onlineMode) "YouTube Music gratis (sin iniciar sesión)" else "Canciones, álbumes y playlists locales",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFD9F7FA),
                 )
@@ -156,7 +156,7 @@ fun SearchScreen(
                         onValueChange = onQueryChange,
                         placeholder = {
                             Text(
-                                text = if (onlineMode) "Busca artistas o canciones en línea..." else "Canciones, artistas, álbumes...",
+                                text = if (onlineMode) "Busca canciones o artistas en YouTube..." else "Canciones, artistas, álbumes...",
                                 color = Color(0xCCD5F3F7),
                             )
                         },
@@ -364,7 +364,7 @@ fun SearchScreen(
                             ) {
                                 CircularProgressIndicator(color = Color.White)
                                 Text(
-                                    text = "Buscando \"$q\" en Audius...",
+                                    text = "Buscando \"$q\" en YouTube Music...",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = Color(0xFFD9F7FA),
                                 )
@@ -410,10 +410,10 @@ fun SearchScreen(
                     item {
                         Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                             EmptyStateCard(
-                                title = "Buscar \"$q\" en línea",
-                                subtitle = "Toca el botón de búsqueda o presiona Enter en tu teclado para reproducir pistas completas gratis desde Audius.",
+                                title = "Buscar \"$q\" en YouTube Music",
+                                subtitle = "Toca Buscar o presiona Enter para encontrar canciones y reproducirlas gratis sin cuenta.",
                                 icon = Icons.Rounded.Public,
-                                actionLabel = "Buscar en Audius",
+                                actionLabel = "Buscar en YouTube Music",
                                 onAction = { onSearchOnline(q) },
                             )
                         }
@@ -444,7 +444,7 @@ fun SearchScreen(
                     Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                         EmptyStateCard(
                             title = "Sin resultados locales para \"$q\"",
-                            subtitle = "Cambia a En línea (Gratis) para buscar en Audius o escanea música de tu teléfono en Biblioteca.",
+                            subtitle = "Cambia a En línea (Gratis) para buscar en YouTube Music o escanea música de tu teléfono en Biblioteca.",
                             icon = Icons.Rounded.Search,
                             actionLabel = "Buscar en línea",
                             onAction = {

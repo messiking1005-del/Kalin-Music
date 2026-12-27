@@ -490,6 +490,7 @@ fun NowPlayingScreen(
 
                 NeonRingPlayPauseButton(
                     isPlaying = playback.isPlaying,
+                    isLoading = playback.isResolvingStream,
                     ringRotation = ringRotation,
                     pulse = haloPulse,
                     onClick = onTogglePlay,
@@ -757,6 +758,7 @@ private fun AnimatedWaveformSeekBar(
 @Composable
 private fun NeonRingPlayPauseButton(
     isPlaying: Boolean,
+    isLoading: Boolean,
     ringRotation: Float,
     pulse: Float,
     onClick: () -> Unit,
@@ -805,7 +807,7 @@ private fun NeonRingPlayPauseButton(
             )
 
             // Anillos concéntricos neón giratorios (violeta / fucsia / cian)
-            rotate(degrees = if (isPlaying) ringRotation else 0f, pivot = center) {
+            rotate(degrees = if (isPlaying || isLoading) ringRotation else 0f, pivot = center) {
                 drawCircle(
                     brush = Brush.sweepGradient(
                         colorStops = arrayOf(
@@ -841,8 +843,20 @@ private fun NeonRingPlayPauseButton(
                 )
             }
 
-            // Icono central neón delineado: doble barra || (pausa) o triángulo (reproducir)
-            if (isPlaying) {
+            // Icono central neón delineado: cargando, doble barra || (pausa) o triángulo (reproducir)
+            if (isLoading) {
+                rotate(degrees = ringRotation * 2f, pivot = center) {
+                    drawArc(
+                        color = Color.White,
+                        startAngle = 0f,
+                        sweepAngle = 250f,
+                        useCenter = false,
+                        topLeft = Offset(center.x - 14.dp.toPx(), center.y - 14.dp.toPx()),
+                        size = Size(28.dp.toPx(), 28.dp.toPx()),
+                        style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                }
+            } else if (isPlaying) {
                 val barW = 8.dp.toPx()
                 val barH = 26.dp.toPx()
                 val gap = 6.dp.toPx()

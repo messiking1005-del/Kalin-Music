@@ -206,12 +206,20 @@ class KalinRepository(private val context: Context) {
     fun getSamplesDiskBytes(): Long = SampleAudioGenerator.getSamplesDiskBytes(context)
     suspend fun getLocalFileCount(): Int = dao.getLocalFileCount()
 
-    // Online catalog (free, no login, Audius API v1)
-    suspend fun fetchOnlineTrending(genre: String? = null): Result<List<SongEntity>> =
-        com.kalin.music.data.online.AudiusClient.fetchTrending(genre)
+    // Online catalog (free, no login): YouTube Music InnerTube first, Audius API v1 fallback
+    suspend fun fetchOnlineTrending(genre: String? = null): Result<List<SongEntity>> {
+        val yt = com.kalin.music.data.online.YouTubeMusicClient.fetchTrending(genre)
+        if (yt.isSuccess && !yt.getOrNull().isNullOrEmpty()) return yt
+        val audius = com.kalin.music.data.online.AudiusClient.fetchTrending(genre)
+        return if (audius.isSuccess && !audius.getOrNull().isNullOrEmpty()) audius else yt
+    }
 
-    suspend fun searchOnlineTracks(query: String): Result<List<SongEntity>> =
-        com.kalin.music.data.online.AudiusClient.searchTracks(query)
+    suspend fun searchOnlineTracks(query: String): Result<List<SongEntity>> {
+        val yt = com.kalin.music.data.online.YouTubeMusicClient.searchSongs(query)
+        if (yt.isSuccess && !yt.getOrNull().isNullOrEmpty()) return yt
+        val audius = com.kalin.music.data.online.AudiusClient.searchTracks(query)
+        return if (audius.isSuccess && !audius.getOrNull().isNullOrEmpty()) audius else yt
+    }
 
     suspend fun ensureSongSaved(song: SongEntity) {
         if (dao.getSongById(song.id) == null) {
