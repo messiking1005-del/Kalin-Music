@@ -1,0 +1,18 @@
+# Kalin Music 503 — Notice & Credits
+
+Kalin Music 503 is free, open-source software licensed under the GNU General Public License v3.0 (GPL-3.0).
+
+Built on top of Mochy Music by realidkroo:
+https://github.com/realidkroo/mochy-music
+
+Kalin Music also preserves design inspiration and upstream attribution to:
+- ViviMusic by vivizzz007 (https://github.com/vivizzz007/vivi-music)
+- Metrolist by MetrolistGroup (https://github.com/MetrolistGroup/Metrolist)
+- ArchiveTune by Rukamori (https://github.com/rukamori/ArchiveTune)
+- AutoEq (https://autoeq.app)
+- LRCLib by tranxuanthang (https://lrclib.net)
+
+Modifications made in this fork:
+- Rebuilt as a self-contained Jetpack Compose + Material 3 + Media3 + Room Android application
+  after the original imported repository snapshot was incomplete.
+- No paywalls, no ads, no locked features.

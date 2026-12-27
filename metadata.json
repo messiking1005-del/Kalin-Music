@@ -1,0 +1,6 @@
+{
+  "name": "Kalin Music 503",
+  "description": "Free, open-source local music player with neon ambient glow UI, synced lyrics, playlists, and audio equalizer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,224 @@
+package com.kalin.music.data
+
+import android.content.Context
+import com.kalin.music.data.audio.SampleAudioGenerator
+import com.kalin.music.data.db.EqPresetEntity
+import com.kalin.music.data.db.KalinDatabase
+import com.kalin.music.data.db.LyricsEntity
+import com.kalin.music.data.db.PlaylistEntity
+import com.kalin.music.data.db.PlaylistSongCrossRef
+import com.kalin.music.data.db.PlaylistWithSongs
+import com.kalin.music.data.db.SearchHistoryEntity
+import com.kalin.music.data.db.SongEntity
+import com.kalin.music.data.db.ThemeMode
+import com.kalin.music.data.lyrics.LrclibClient
+import com.kalin.music.data.prefs.AppPreferences
+import com.kalin.music.data.prefs.UserSettings
+import com.kalin.music.data.scanner.LocalMusicScanner
+import kotlinx.coroutines.flow.Flow
+import java.util.UUID
+
+class KalinRepository(private val context: Context) {
+
+    private val dao = KalinDatabase.getInstance(context).kalinDao()
+    private val prefs = AppPreferences(context)
+
+    val allSongs: Flow<List<SongEntity>> = dao.observeAllSongs()
+    val likedSongs: Flow<List<SongEntity>> = dao.observeLikedSongs()
+    val recentSongs: Flow<List<SongEntity>> = dao.observeRecentSongs()
+    val topSongs: Flow<List<SongEntity>> = dao.observeTopSongs()
+    val playlistsWithSongs: Flow<List<PlaylistWithSongs>> = dao.observePlaylistsWithSongs()
+    val searchHistory: Flow<List<SearchHistoryEntity>> = dao.observeSearchHistory()
+    val eqPresets: Flow<List<EqPresetEntity>> = dao.observeEqPresets()
+    val lyricsCount: Flow<Int> = dao.observeLyricsCount()
+    val userSettings: Flow<UserSettings> = prefs.settings
+
+    suspend fun initializeLibraryIfNeeded() {
+        val builtInPresets = listOf(
+            EqPresetEntity("flat", "Flat", "0,0,0,0,0", 0, 0, 0, true),
+            EqPresetEntity("bass", "Bass Boost", "700,450,50,0,100", 650, 200, 0, true),
+            EqPresetEntity("vocal", "Vocal Clarity", "-200,50,450,600,250", 100, 150, 1, true),
+            EqPresetEntity("warm_vinyl", "Warm Vinyl", "400,250,0,-150,-300", 300, 100, 2, true),
+            EqPresetEntity("late_night", "Late Night", "350,150,-100,200,300", 250, 400, 4, true),
+            EqPresetEntity("electronic", "Electronic", "550,250,-100,300,500", 500, 250, 3, true),
+            EqPresetEntity("acoustic", "Acoustic", "250,150,100,300,350", 120, 0, 1, true),
+        )
+        dao.insertEqPresetsIgnore(builtInPresets)
+
+        val (sampleSongs, sampleLyrics) = SampleAudioGenerator.ensureSamples(context)
+        dao.insertSongsIgnore(sampleSongs)
+        for (lyric in sampleLyrics) {
+            if (dao.getLyrics(lyric.songId) == null) {
+                dao.upsertLyrics(lyric)
+            }
+        }
+
+        // Seed two starter playlists on very first launch
+        if (dao.getPlaylistCrossRefs("pl_late_night").isEmpty() && dao.getSongCount() > 0) {
+            dao.upsertPlaylist(
+                PlaylistEntity(
+                    id = "pl_late_night",
+                    name = "Late Night Drift",
+                    description = "Deep neon cyan ambient loops and rain-soaked lo-fi cuts.",
+                    artworkUri = "android.resource://${context.packageName}/drawable/img_cover_midnight",
+                    accentHex = 0xFF159DEEL,
+                )
+            )
+            val ids = listOf("sample_obsidian_drift", "sample_velvet_rain", "sample_lavender_echoes")
+            ids.forEachIndexed { i, id ->
+                dao.insertPlaylistSong(PlaylistSongCrossRef("pl_late_night", id, position = i))
+            }
+        }
+        if (dao.getPlaylistCrossRefs("pl_prism_focus").isEmpty() && dao.getSongCount() > 0) {
+            dao.upsertPlaylist(
+                PlaylistEntity(
+                    id = "pl_prism_focus",
+                    name = "Focus Spectrum",
+                    description = "Crisp electronic pulses and bright chrome textures.",
+                    artworkUri = "android.resource://${context.packageName}/drawable/img_cover_prism",
+                    accentHex = 0xFF0D62E4L,
+                )
+            )
+            val ids = listOf("sample_prism_horizon", "sample_neon_transit", "sample_slate_morning")
+            ids.forEachIndexed { i, id ->
+                dao.insertPlaylistSong(PlaylistSongCrossRef("pl_prism_focus", id, position = i))
+            }
+        }
+    }
+
+    suspend fun scanAndImportLocalMusic(): Int {
+        val localSongs = LocalMusicScanner.scanDeviceAudio(context)
+        if (localSongs.isNotEmpty()) {
+            dao.insertSongsIgnore(localSongs)
+        }
+        return localSongs.size
+    }
+
+    suspend fun toggleLike(songId: String, currentlyLiked: Boolean) {
+        dao.setSongLiked(songId, !currentlyLiked)
+    }
+
+    suspend fun recordSongPlay(songId: String) {
+        dao.recordPlay(songId, System.currentTimeMillis())
+    }
+
+    suspend fun updateLyricsOffset(songId: String, offsetMs: Int) {
+        dao.updateLyricsOffset(songId, offsetMs.coerceIn(-4000, 4000))
+    }
+
+    fun observeSongsForPlaylist(playlistId: String): Flow<List<SongEntity>> =
+        dao.observeSongsForPlaylist(playlistId)
+
+    suspend fun createPlaylist(name: String, description: String): String {
+        val id = "pl_${UUID.randomUUID().toString().take(8)}"
+        val covers = listOf("img_cover_midnight", "img_cover_velvet", "img_cover_prism")
+        val accents = listOf(0xFF159DEEL, 0xFF0D62E4L, 0xFF3CC1E7L)
+        val pick = kotlin.math.abs(name.hashCode()) % covers.size
+        dao.upsertPlaylist(
+            PlaylistEntity(
+                id = id,
+                name = name.trim(),
+                description = description.trim(),
+                artworkUri = "android.resource://${context.packageName}/drawable/${covers[pick]}",
+                accentHex = accents[pick],
+            )
+        )
+        return id
+    }
+
+    suspend fun updatePlaylist(playlistId: String, name: String, description: String) {
+        dao.updatePlaylistMeta(playlistId, name.trim(), description.trim())
+    }
+
+    suspend fun deletePlaylist(playlistId: String) {
+        dao.deletePlaylist(playlistId)
+    }
+
+    suspend fun addSongToPlaylist(playlistId: String, songId: String) {
+        val nextPos = dao.nextPlaylistPosition(playlistId)
+        dao.insertPlaylistSong(PlaylistSongCrossRef(playlistId, songId, position = nextPos))
+    }
+
+    suspend fun removeSongFromPlaylist(playlistId: String, songId: String) {
+        dao.removeSongFromPlaylist(playlistId, songId)
+    }
+
+    suspend fun moveSongInPlaylist(playlistId: String, fromIndex: Int, toIndex: Int) {
+        val refs = dao.getPlaylistCrossRefs(playlistId).toMutableList()
+        if (fromIndex !in refs.indices || toIndex !in refs.indices || fromIndex == toIndex) return
+        val moved = refs.removeAt(fromIndex)
+        refs.add(toIndex, moved)
+        val updated = refs.mapIndexed { idx, ref -> ref.copy(position = idx) }
+        dao.clearPlaylistSongs(playlistId)
+        dao.insertPlaylistSongs(updated)
+    }
+
+    fun observeLyrics(songId: String): Flow<LyricsEntity?> = dao.observeLyrics(songId)
+
+    suspend fun fetchOnlineLyrics(song: SongEntity): Result<LyricsEntity> {
+        return LrclibClient.fetchLyrics(song.title, song.artist).map { (text, source) ->
+            val entity = LyricsEntity(songId = song.id, syncedLrc = text, source = source)
+            dao.upsertLyrics(entity)
+            entity
+        }
+    }
+
+    suspend fun saveCustomLyrics(songId: String, text: String) {
+        dao.upsertLyrics(LyricsEntity(songId = songId, syncedLrc = text, source = "Custom"))
+    }
+
+    suspend fun clearAllLyrics() = dao.clearAllLyrics()
+
+    suspend fun recordSearch(query: String) {
+        val clean = query.trim()
+        if (clean.isNotEmpty()) {
+            dao.upsertSearchQuery(SearchHistoryEntity(clean, System.currentTimeMillis()))
+        }
+    }
+
+    suspend fun deleteSearch(query: String) = dao.deleteSearchQuery(query)
+    suspend fun clearSearchHistory() = dao.clearSearchHistory()
+
+    suspend fun saveCustomEqPreset(
+        name: String,
+        bands: List<Int>,
+        bassBoost: Int,
+        loudnessGainMb: Int,
+        reverbPreset: Int,
+    ): String {
+        val id = "eq_${UUID.randomUUID().toString().take(8)}"
+        dao.upsertEqPreset(
+            EqPresetEntity(
+                id = id,
+                name = name.trim(),
+                bandLevelsCsv = bands.joinToString(","),
+                bassBoostStrength = bassBoost,
+                loudnessGainMb = loudnessGainMb,
+                reverbPreset = reverbPreset,
+                isBuiltIn = false,
+            )
+        )
+        return id
+    }
+
+    suspend fun deleteCustomEqPreset(id: String) = dao.deleteCustomEqPreset(id)
+
+    fun getSamplesDiskBytes(): Long = SampleAudioGenerator.getSamplesDiskBytes(context)
+    suspend fun getLocalFileCount(): Int = dao.getLocalFileCount()
+
+    // Preferences pass-through
+    suspend fun setThemeMode(mode: ThemeMode) = prefs.setThemeMode(mode)
+    suspend fun setDynamicAccent(enabled: Boolean) = prefs.setDynamicAccent(enabled)
+    suspend fun setLoudnessNormalize(enabled: Boolean) = prefs.setLoudnessNormalize(enabled)
+    suspend fun setLyricsFontSize(sizeSp: Float) = prefs.setLyricsFontSize(sizeSp)
+    suspend fun setAutoplayQueue(enabled: Boolean) = prefs.setAutoplayQueue(enabled)
+    suspend fun setShowAudioBadges(enabled: Boolean) = prefs.setShowAudioBadges(enabled)
+    suspend fun saveEqPrefs(
+        enabled: Boolean,
+        presetId: String,
+        bands: List<Int>,
+        bassBoost: Int,
+        loudnessGainMb: Int,
+        reverbPreset: Int,
+    ) = prefs.setEqState(enabled, presetId, bands, bassBoost, loudnessGainMb, reverbPreset)
+}

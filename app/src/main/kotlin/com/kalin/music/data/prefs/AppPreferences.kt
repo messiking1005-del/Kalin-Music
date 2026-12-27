@@ -1,0 +1,111 @@
+package com.kalin.music.data.prefs
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.kalin.music.data.db.ThemeMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore by preferencesDataStore(name = "kalin_prefs")
+
+data class UserSettings(
+    val themeMode: ThemeMode = ThemeMode.OBSIDIAN,
+    val dynamicAccent: Boolean = true,
+    val loudnessNormalize: Boolean = false,
+    val lyricsFontSizeSp: Float = 22f,
+    val autoplayQueue: Boolean = true,
+    val showAudioBadges: Boolean = true,
+    val eqEnabled: Boolean = true,
+    val activePresetId: String = "flat",
+    val bassBoost: Int = 0,
+    val loudnessGainMb: Int = 0,
+    val reverbPreset: Int = 0,
+    val bandLevels: List<Int> = listOf(0, 0, 0, 0, 0),
+)
+
+class AppPreferences(private val context: Context) {
+
+    private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DYNAMIC_ACCENT = booleanPreferencesKey("dynamic_accent")
+        val LOUDNESS_NORMALIZE = booleanPreferencesKey("loudness_normalize")
+        val LYRICS_FONT_SIZE = floatPreferencesKey("lyrics_font_size")
+        val AUTOPLAY_QUEUE = booleanPreferencesKey("autoplay_queue")
+        val SHOW_AUDIO_BADGES = booleanPreferencesKey("show_audio_badges")
+        val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
+        val ACTIVE_PRESET_ID = stringPreferencesKey("active_preset_id")
+        val BASS_BOOST = intPreferencesKey("bass_boost")
+        val LOUDNESS_GAIN = intPreferencesKey("loudness_gain")
+        val REVERB_PRESET = intPreferencesKey("reverb_preset")
+        val BAND_LEVELS = stringPreferencesKey("band_levels")
+    }
+
+    val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
+        val themeName = prefs[Keys.THEME_MODE] ?: ThemeMode.OBSIDIAN.name
+        val themeMode = ThemeMode.entries.firstOrNull { it.name == themeName } ?: ThemeMode.OBSIDIAN
+        val bandCsv = prefs[Keys.BAND_LEVELS] ?: "0,0,0,0,0"
+        val bands = bandCsv.split(",").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 5 }
+            ?: listOf(0, 0, 0, 0, 0)
+        UserSettings(
+            themeMode = themeMode,
+            dynamicAccent = prefs[Keys.DYNAMIC_ACCENT] ?: true,
+            loudnessNormalize = prefs[Keys.LOUDNESS_NORMALIZE] ?: false,
+            lyricsFontSizeSp = prefs[Keys.LYRICS_FONT_SIZE] ?: 22f,
+            autoplayQueue = prefs[Keys.AUTOPLAY_QUEUE] ?: true,
+            showAudioBadges = prefs[Keys.SHOW_AUDIO_BADGES] ?: true,
+            eqEnabled = prefs[Keys.EQ_ENABLED] ?: true,
+            activePresetId = prefs[Keys.ACTIVE_PRESET_ID] ?: "flat",
+            bassBoost = prefs[Keys.BASS_BOOST] ?: 0,
+            loudnessGainMb = prefs[Keys.LOUDNESS_GAIN] ?: 0,
+            reverbPreset = prefs[Keys.REVERB_PRESET] ?: 0,
+            bandLevels = bands,
+        )
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setDynamicAccent(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DYNAMIC_ACCENT] = enabled }
+    }
+
+    suspend fun setLoudnessNormalize(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LOUDNESS_NORMALIZE] = enabled }
+    }
+
+    suspend fun setLyricsFontSize(sizeSp: Float) {
+        context.dataStore.edit { it[Keys.LYRICS_FONT_SIZE] = sizeSp.coerceIn(16f, 34f) }
+    }
+
+    suspend fun setAutoplayQueue(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTOPLAY_QUEUE] = enabled }
+    }
+
+    suspend fun setShowAudioBadges(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_AUDIO_BADGES] = enabled }
+    }
+
+    suspend fun setEqState(
+        enabled: Boolean,
+        presetId: String,
+        bands: List<Int>,
+        bassBoost: Int,
+        loudnessGainMb: Int,
+        reverbPreset: Int,
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.EQ_ENABLED] = enabled
+            prefs[Keys.ACTIVE_PRESET_ID] = presetId
+            prefs[Keys.BAND_LEVELS] = bands.joinToString(",")
+            prefs[Keys.BASS_BOOST] = bassBoost.coerceIn(0, 1000)
+            prefs[Keys.LOUDNESS_GAIN] = loudnessGainMb.coerceIn(0, 1500)
+            prefs[Keys.REVERB_PRESET] = reverbPreset.coerceIn(0, 5)
+        }
+    }
+}

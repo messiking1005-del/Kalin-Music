@@ -1,10 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="teal_200">#FF03DAC5</color>
-    <color name="teal_700">#FF018786</color>
-    
-    <!-- Widget colors for light mode -->
-    <color name="widget_text_primary">#1C1B1F</color>
-    <color name="widget_text_secondary">#49454F</color>
-    <color name="window_background">#000000</color>
+    <color name="obsidian_bg">#030615</color>
+    <color name="brand_violet">#0D62E4</color>
+    <color name="brand_cyan">#159DEE</color>
 </resources>
