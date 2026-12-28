@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -42,9 +43,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kalin.music.data.db.SongEntity
 import com.kalin.music.ui.KalinViewModel
@@ -154,6 +157,14 @@ private fun KalinRoot(viewModel: KalinViewModel) {
             LocalTextOutlineEnabled provides settings.textOutlineEnabled,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                // Reproductor oficial YouTube IFrame API (activo en segundo plano sin alterar la interfaz)
+                AndroidView(
+                    factory = { ctx -> viewModel.playbackController.attachYouTubeWebView(ctx) },
+                    modifier = Modifier
+                        .size(240.dp)
+                        .alpha(0.01f),
+                )
+
                 // Fondo turquesa animado único y continuo detrás de TODAS las pantallas
                 AnimatedAquaBackground(themeMode = settings.themeMode)
 

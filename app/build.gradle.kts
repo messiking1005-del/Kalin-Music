@@ -84,7 +84,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.androidx.media3.exoplayer)
-    implementation(libs.androidx.media3.exoplayer.hls)
+    // implementation(libs.androidx.media3.exoplayer.hls) // Sin uso tras migrar a YouTube IFrame Player API oficial
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.media3.common)
 
@@ -95,4 +95,7 @@ dependencies {
     implementation(libs.androidx.palette.ktx)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+
+    // coreLibraryDesugaring(libs.desugar.jdk.libs.nio) // Ya no se requiere sin NewPipeExtractor
+    // implementation(libs.newpipe.extractor) // Removido: la reproducción usa YouTube IFrame Player API oficial
 }

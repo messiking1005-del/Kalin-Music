@@ -187,7 +187,11 @@ fun NowPlayingScreen(
     val shownPosMs = (activeFraction * durationMs).toLong()
 
     val sampleRateLabel = if (song.sampleRateHz >= 44000) "44.1 kHz" else "${song.sampleRateHz / 1000} kHz"
-    val qualityPillText = "$sampleRateLabel • ${song.bitrateKbps} kbps • ${song.formatLabel}"
+    val qualityPillText = if (song.formatLabel == "YT" || song.bitrateKbps <= 0) {
+        "YouTube • Oficial"
+    } else {
+        "$sampleRateLabel • ${song.bitrateKbps} kbps • ${song.formatLabel}"
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Mismo fondo turquesa animado que todas las demás pantallas

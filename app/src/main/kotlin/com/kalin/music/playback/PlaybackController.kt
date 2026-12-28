@@ -2,6 +2,7 @@ package com.kalin.music.playback
 
 import android.content.Context
 import android.net.Uri
+import android.webkit.WebView
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -11,11 +12,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.hls.HlsMediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.kalin.music.data.db.RepeatModeState
 import com.kalin.music.data.db.SongEntity
 import com.kalin.music.data.online.YouTubeMusicClient
@@ -29,6 +27,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 data class PlaybackUiState(
     val currentSong: SongEntity? = null,
@@ -52,8 +52,11 @@ data class PlaybackUiState(
 )
 
 /**
- * Manages active ExoPlayer playback, queue manipulation, shuffle/repeat, speed/pitch,
- * sleep timer, lazy YouTube Music stream resolution, and AudioFxEngine attachment.
+ * Controlador híbrido de reproducción:
+ * - Pistas `ytmusic://`: reproductor oficial YouTube IFrame Player API (`YouTubeEmbedPlayer`).
+ * - Archivos locales, muestras integradas WAV y streams externos autorizados (Audius): ExoPlayer.
+ *
+ * Nunca muestra `isPlaying = true` si el reproductor real no está reproduciendo audio.
  */
 @OptIn(UnstableApi::class)
 class PlaybackController(
@@ -79,16 +82,78 @@ class PlaybackController(
 
     private var positionJob: Job? = null
     private var sleepJob: Job? = null
-    private var resolveJob: Job? = null
     private var singleSourceMode = false
-    private var currentClientName: String? = null
-    private val failedClientsByVideo = mutableMapOf<String, MutableSet<String>>()
+    private var isUsingYouTubeEmbed = false
+    private var activeYouTubeVideoId: String? = null
+    private var ytPositionMs: Long = 0L
+    private var ytDurationMs: Long = 0L
+    private var ytIsPlaying: Boolean = false
+    private var ytStartedReportedForId: String? = null
+
+    private val youTubePlayer = YouTubeEmbedPlayer(
+        callbacks = object : YouTubeEmbedPlayer.Callbacks {
+            override fun onPlaybackState(videoId: String, isPlaying: Boolean, isBuffering: Boolean) {
+                if (!isUsingYouTubeEmbed || activeYouTubeVideoId != videoId) return
+                ytIsPlaying = isPlaying
+                _state.update {
+                    it.copy(
+                        isPlaying = isPlaying,
+                        isResolvingStream = isBuffering,
+                        errorMessage = if (isPlaying || isBuffering) null else it.errorMessage,
+                    )
+                }
+                if (isPlaying && ytStartedReportedForId != videoId) {
+                    ytStartedReportedForId = videoId
+                    _state.value.currentSong?.let(onSongStarted)
+                }
+            }
+
+            override fun onProgress(videoId: String, positionMs: Long, durationMs: Long) {
+                if (!isUsingYouTubeEmbed || activeYouTubeVideoId != videoId) return
+                val resolvedDur = if (durationMs > 0L) durationMs else _state.value.durationMs
+                ytPositionMs = positionMs.coerceIn(0L, resolvedDur.coerceAtLeast(positionMs))
+                ytDurationMs = resolvedDur
+                _state.update {
+                    it.copy(
+                        positionMs = ytPositionMs,
+                        durationMs = resolvedDur,
+                        isResolvingStream = if (ytIsPlaying) false else it.isResolvingStream,
+                    )
+                }
+            }
+
+            override fun onEnded(videoId: String) {
+                if (!isUsingYouTubeEmbed || activeYouTubeVideoId != videoId) return
+                ytIsPlaying = false
+                _state.update { it.copy(isPlaying = false, isResolvingStream = false) }
+                handleSingleSourceEnded()
+            }
+
+            override fun onError(videoId: String, message: String) {
+                if (!isUsingYouTubeEmbed || activeYouTubeVideoId != videoId) return
+                ytIsPlaying = false
+                _state.update {
+                    it.copy(
+                        isPlaying = false,
+                        isResolvingStream = false,
+                        errorMessage = message,
+                    )
+                }
+            }
+        },
+    )
 
     init {
         player.repeatMode = Player.REPEAT_MODE_ALL
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                _state.update { it.copy(isPlaying = isPlaying) }
+                if (isUsingYouTubeEmbed) return
+                _state.update {
+                    it.copy(
+                        isPlaying = isPlaying,
+                        isResolvingStream = if (isPlaying) false else it.isResolvingStream,
+                    )
+                }
                 if (isPlaying) {
                     attachFx()
                     startPositionUpdates()
@@ -99,17 +164,25 @@ class PlaybackController(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (isUsingYouTubeEmbed) return
                 when (playbackState) {
+                    Player.STATE_BUFFERING -> {
+                        _state.update { it.copy(isResolvingStream = player.playWhenReady) }
+                    }
                     Player.STATE_READY -> {
+                        _state.update { it.copy(isResolvingStream = false) }
                         attachFx()
                         syncPosition()
                     }
                     Player.STATE_ENDED -> {
+                        _state.update { it.copy(isResolvingStream = false, isPlaying = false) }
                         if (singleSourceMode) {
                             handleSingleSourceEnded()
                         }
                     }
-                    else -> Unit
+                    Player.STATE_IDLE -> {
+                        _state.update { it.copy(isResolvingStream = false) }
+                    }
                 }
             }
 
@@ -121,7 +194,7 @@ class PlaybackController(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                if (singleSourceMode) return
+                if (singleSourceMode || isUsingYouTubeEmbed) return
                 val idx = player.currentMediaItemIndex
                 val q = _state.value.queue
                 val song = q.getOrNull(idx)
@@ -138,26 +211,8 @@ class PlaybackController(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                val song = _state.value.currentSong
-                val ytId = song?.let { YouTubeMusicClient.extractVideoId(it.uri) }
-                if (ytId != null) {
-                    val failed = failedClientsByVideo.getOrPut(ytId) { mutableSetOf() }
-                    currentClientName?.let(failed::add)
-                    if (failed.size < 4) {
-                        YouTubeMusicClient.invalidateStream(ytId)
-                        playYouTubeTrack(song, forceRefresh = true, excludeClients = failed.toSet())
-                        return
-                    }
-                }
-                val cause = error.cause
-                val friendlyError = when {
-                    cause is HttpDataSource.InvalidResponseCodeException ->
-                        "YouTube rechazó el audio (HTTP ${cause.responseCode}). Intenta otra versión o revisa tu VPN."
-                    cause is HttpDataSource.HttpDataSourceException ->
-                        "Error de red al cargar el audio (${cause.message ?: "conexión"}). Revisa tu internet."
-                    else ->
-                        error.localizedMessage ?: "No se pudo reproducir este archivo de audio."
-                }
+                if (isUsingYouTubeEmbed) return
+                val friendlyError = mapExoPlayerError(error)
                 _state.update {
                     it.copy(
                         isPlaying = false,
@@ -169,13 +224,48 @@ class PlaybackController(
         })
     }
 
+    fun attachYouTubeWebView(context: Context): WebView =
+        youTubePlayer.attachWebView(context)
+
+    private fun mapExoPlayerError(error: PlaybackException): String {
+        val cause = error.cause
+        return when {
+            cause is HttpDataSource.InvalidResponseCodeException -> when (cause.responseCode) {
+                401, 403 -> "Error de autenticación: el servidor rechazó el acceso al audio (HTTP ${cause.responseCode})."
+                404, 410 -> "Canción no disponible: el archivo de audio ya no está disponible (HTTP ${cause.responseCode})."
+                408, 504 -> "Tiempo de espera agotado: el servidor de audio no respondió a tiempo (HTTP ${cause.responseCode})."
+                429 -> "Restricción de YouTube: demasiadas solicitudes desde esta conexión (HTTP 429)."
+                else -> "Error al iniciar la reproducción: respuesta inesperada del servidor (HTTP ${cause.responseCode})."
+            }
+            cause is SocketTimeoutException || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+                "Tiempo de espera agotado: el audio tardó demasiado en responder. Revisa tu conexión."
+            cause is UnknownHostException || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ->
+                "Error de conexión: no hay conexión estable para cargar esta canción."
+            cause is HttpDataSource.HttpDataSourceException ->
+                "Error de conexión: no se pudo leer el flujo de audio."
+            error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
+                "Canción no disponible: no se encontró el archivo de audio en el dispositivo."
+            else ->
+                "Error al iniciar la reproducción: ${error.localizedMessage ?: "formato o fuente no compatible."}"
+        }
+    }
+
     private fun handleSingleSourceEnded() {
         val st = _state.value
         if (!st.autoplayQueue || st.queue.isEmpty()) return
         when (st.repeatMode) {
             RepeatModeState.ONE -> {
-                player.seekTo(0L)
-                player.play()
+                if (isUsingYouTubeEmbed) {
+                    activeYouTubeVideoId?.let { vid ->
+                        youTubePlayer.seekTo(0L)
+                        youTubePlayer.play()
+                        ytPositionMs = 0L
+                        _state.update { it.copy(positionMs = 0L) }
+                    }
+                } else {
+                    player.seekTo(0L)
+                    player.play()
+                }
             }
             RepeatModeState.ALL -> skipNext()
             RepeatModeState.OFF -> {
@@ -256,8 +346,8 @@ class PlaybackController(
         val targetIndex = effectiveQueue.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
         val queueHasYt = effectiveQueue.any { YouTubeMusicClient.extractVideoId(it.uri) != null }
         val sameQueueIds = effectiveQueue.map { it.id } == _state.value.queue.map { it.id }
+        val ytVideoId = YouTubeMusicClient.extractVideoId(song.uri)
 
-        resolveJob?.cancel()
         _state.update {
             it.copy(
                 queue = effectiveQueue,
@@ -265,19 +355,20 @@ class PlaybackController(
                 currentSong = song,
                 durationMs = song.durationMs,
                 positionMs = 0L,
-                isResolvingStream = false,
+                isPlaying = false,
+                isResolvingStream = ytVideoId != null,
                 errorMessage = null,
             )
         }
 
-        if (YouTubeMusicClient.extractVideoId(song.uri) != null) {
+        if (ytVideoId != null) {
             singleSourceMode = true
-            val vid = YouTubeMusicClient.extractVideoId(song.uri)
-            if (vid != null) failedClientsByVideo.remove(vid)
-            playYouTubeTrack(song, forceRefresh = false, excludeClients = emptySet())
+            playYouTubeTrack(ytVideoId)
             return
         }
 
+        // Volviendo a reproducción local / WAV / stream externo autorizado con ExoPlayer
+        stopYouTubeIfActive()
         if (queueHasYt) {
             singleSourceMode = true
             player.setMediaItem(song.toMediaItem())
@@ -298,73 +389,36 @@ class PlaybackController(
         onSongStarted(song)
     }
 
-    private fun playYouTubeTrack(
-        song: SongEntity,
-        forceRefresh: Boolean,
-        excludeClients: Set<String> = emptySet(),
-    ) {
-        val videoId = YouTubeMusicClient.extractVideoId(song.uri) ?: return
-        resolveJob?.cancel()
+    private fun playYouTubeTrack(videoId: String) {
+        stopPositionUpdates()
         player.stop()
+        isUsingYouTubeEmbed = true
+        activeYouTubeVideoId = videoId
+        ytPositionMs = 0L
+        ytDurationMs = _state.value.currentSong?.durationMs ?: 0L
+        ytIsPlaying = false
+        ytStartedReportedForId = null
         _state.update {
             it.copy(
                 isPlaying = false,
                 isResolvingStream = true,
+                positionMs = 0L,
+                durationMs = ytDurationMs,
                 errorMessage = null,
             )
         }
-        resolveJob = scope.launch {
-            val result = YouTubeMusicClient.resolveAudioStream(
-                videoId = videoId,
-                forceRefresh = forceRefresh,
-                excludeClients = excludeClients,
-            )
-            result.onSuccess { stream ->
-                currentClientName = stream.clientName
-                val enriched = song.copy(
-                    formatLabel = stream.formatLabel,
-                    sampleRateHz = stream.sampleRateHz,
-                    bitrateKbps = stream.bitrateKbps,
-                )
-                _state.update { st ->
-                    st.copy(
-                        isResolvingStream = false,
-                        currentSong = if (st.currentSong?.id == song.id) enriched else st.currentSong,
-                        queue = st.queue.map { if (it.id == song.id) enriched else it },
-                    )
-                }
-                val httpFactory = DefaultHttpDataSource.Factory()
-                    .setUserAgent(stream.userAgent)
-                    .setAllowCrossProtocolRedirects(true)
-                    .setConnectTimeoutMs(12_000)
-                    .setReadTimeoutMs(20_000)
-                    .setDefaultRequestProperties(
-                        mapOf(
-                            "Accept" to "*/*",
-                            "Accept-Language" to "es-419,es;q=0.9,en;q=0.5",
-                            "Origin" to "https://www.youtube.com",
-                            "Referer" to "https://www.youtube.com/",
-                        )
-                    )
-                val mediaItem = enriched.toMediaItem(overrideUri = stream.url)
-                val mediaSource = if (stream.isHls) {
-                    HlsMediaSource.Factory(httpFactory).createMediaSource(mediaItem)
-                } else {
-                    ProgressiveMediaSource.Factory(httpFactory).createMediaSource(mediaItem)
-                }
-                player.setMediaSource(mediaSource)
-                player.prepare()
-                player.playWhenReady = true
-                onSongStarted(enriched)
-            }.onFailure { err ->
-                _state.update {
-                    it.copy(
-                        isResolvingStream = false,
-                        isPlaying = false,
-                        errorMessage = err.message ?: "No se pudo obtener el audio de YouTube Music.",
-                    )
-                }
-            }
+        youTubePlayer.loadAndPlay(videoId = videoId, speed = _state.value.speed)
+    }
+
+    private fun stopYouTubeIfActive() {
+        if (isUsingYouTubeEmbed || activeYouTubeVideoId != null) {
+            youTubePlayer.stop()
+            isUsingYouTubeEmbed = false
+            activeYouTubeVideoId = null
+            ytIsPlaying = false
+            ytPositionMs = 0L
+            ytDurationMs = 0L
+            ytStartedReportedForId = null
         }
     }
 
@@ -434,12 +488,21 @@ class PlaybackController(
             playSong(st.currentSong, st.queue)
             return
         }
-        if (player.playbackState == Player.STATE_IDLE) {
-            val cur = st.currentSong
-            if (cur != null && YouTubeMusicClient.extractVideoId(cur.uri) != null) {
-                playYouTubeTrack(cur, forceRefresh = false)
+        val currentYtId = st.currentSong?.let { YouTubeMusicClient.extractVideoId(it.uri) }
+        if (currentYtId != null) {
+            if (!isUsingYouTubeEmbed || activeYouTubeVideoId != currentYtId) {
+                playYouTubeTrack(currentYtId)
                 return
             }
+            if (ytIsPlaying) {
+                youTubePlayer.pause()
+            } else {
+                _state.update { it.copy(isResolvingStream = true, errorMessage = null) }
+                youTubePlayer.play()
+            }
+            return
+        }
+        if (player.playbackState == Player.STATE_IDLE) {
             player.prepare()
         }
         if (player.isPlaying) {
@@ -451,6 +514,12 @@ class PlaybackController(
 
     fun seekTo(positionMs: Long) {
         val clamped = positionMs.coerceIn(0L, _state.value.durationMs.coerceAtLeast(1L))
+        if (isUsingYouTubeEmbed) {
+            ytPositionMs = clamped
+            youTubePlayer.seekTo(clamped)
+            _state.update { it.copy(positionMs = clamped) }
+            return
+        }
         player.seekTo(clamped)
         _state.update { it.copy(positionMs = clamped) }
     }
@@ -458,7 +527,7 @@ class PlaybackController(
     fun skipNext() {
         val st = _state.value
         if (st.queue.isEmpty()) return
-        if (singleSourceMode) {
+        if (singleSourceMode || isUsingYouTubeEmbed) {
             val nextIdx = if (st.shuffleEnabled && st.queue.size > 1) {
                 val others = st.queue.indices.filter { it != st.currentIndex }
                 others.random()
@@ -479,12 +548,17 @@ class PlaybackController(
     fun skipPrevious() {
         val st = _state.value
         if (st.queue.isEmpty()) return
-        if (player.currentPosition > 3500L) {
-            player.seekTo(0L)
-            player.play()
+        val currentPos = if (isUsingYouTubeEmbed) ytPositionMs else player.currentPosition
+        if (currentPos > 3500L) {
+            seekTo(0L)
+            if (isUsingYouTubeEmbed) {
+                youTubePlayer.play()
+            } else {
+                player.play()
+            }
             return
         }
-        if (singleSourceMode) {
+        if (singleSourceMode || isUsingYouTubeEmbed) {
             val prevIdx = if (st.currentIndex > 0) st.currentIndex - 1 else st.queue.lastIndex
             playSong(st.queue[prevIdx], st.queue)
             return
@@ -520,6 +594,7 @@ class PlaybackController(
     fun setPlaybackSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.0f)
         player.playbackParameters = PlaybackParameters(clamped, _state.value.pitch)
+        youTubePlayer.setSpeed(clamped)
         _state.update { it.copy(speed = clamped) }
     }
 
@@ -559,7 +634,11 @@ class PlaybackController(
             while (true) {
                 val leftMs = endMs - System.currentTimeMillis()
                 if (leftMs <= 0L) {
-                    player.pause()
+                    if (isUsingYouTubeEmbed) {
+                        youTubePlayer.pause()
+                    } else {
+                        player.pause()
+                    }
                     _state.update { it.copy(sleepTimerMinutesRemaining = 0, sleepTimerEndMs = 0L) }
                     break
                 }
@@ -588,6 +667,7 @@ class PlaybackController(
     }
 
     private fun applyCrossfadeEnvelope() {
+        if (isUsingYouTubeEmbed) return
         val fadeSec = _state.value.crossfadeSeconds
         if (fadeSec <= 0 || !player.isPlaying) {
             if (player.volume != 1f) player.volume = 1f
@@ -610,6 +690,7 @@ class PlaybackController(
     }
 
     private fun syncPosition() {
+        if (isUsingYouTubeEmbed) return
         val dur = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
             ?: _state.value.currentSong?.durationMs ?: 0L
         val pos = player.currentPosition.coerceIn(0L, dur.coerceAtLeast(0L))
@@ -617,9 +698,9 @@ class PlaybackController(
     }
 
     fun release() {
-        resolveJob?.cancel()
         stopPositionUpdates()
         sleepJob?.cancel()
+        youTubePlayer.release()
         fxEngine.release()
         player.release()
     }
