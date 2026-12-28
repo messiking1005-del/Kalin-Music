@@ -285,7 +285,7 @@ fun NowPlayingScreen(
                                     modifier = Modifier
                                         .fillMaxWidth(0.92f)
                                         .aspectRatio(1f)
-                                        .scale(if (playback.isPlaying) haloPulse else 0.96f)
+                                        .scale(if (playback.isPlaying) haloPulse else 0.94f + (haloPulse - 0.9f) * 0.45f)
                                         .clip(shape)
                                         .background(
                                             Brush.radialGradient(
@@ -720,11 +720,11 @@ private fun AnimatedWaveformSeekBar(
             val base = barHeights[i]
             val distFromHead = abs(i - activeIdx)
             val animBoost = if (isPlaying) {
-                val pulse = 0.86f + 0.14f * sin(wavePhase + i * 0.55f)
-                val headBoost = if (distFromHead <= 3) 1.0f + (0.28f * (1f - distFromHead / 4f)) else 1f
+                val pulse = 0.84f + 0.18f * sin(wavePhase + i * 0.55f)
+                val headBoost = if (distFromHead <= 3) 1.0f + (0.30f * (1f - distFromHead / 4f)) else 1f
                 pulse * headBoost
             } else {
-                1f
+                0.94f + 0.06f * sin(wavePhase * 0.7f + i * 0.42f)
             }
 
             val barH = (h * base * animBoost).coerceIn(5.dp.toPx(), h * 0.96f)
@@ -782,7 +782,7 @@ private fun NeonRingPlayPauseButton(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val r = size.minDimension / 2f
             val center = Offset(size.width / 2f, size.height / 2f)
-            val haloScale = if (isPlaying) pulse else 0.94f
+            val haloScale = if (isPlaying) pulse else 0.94f + (pulse - 0.9f) * 0.55f
 
             // Resplandor exterior púrpura-cian pulsante
             drawCircle(
@@ -806,8 +806,8 @@ private fun NeonRingPlayPauseButton(
                 center = center,
             )
 
-            // Anillos concéntricos neón giratorios (violeta / fucsia / cian)
-            rotate(degrees = if (isPlaying || isLoading) ringRotation else 0f, pivot = center) {
+            // Anillos concéntricos neón giratorios (siempre activos; más rápidos al reproducir)
+            rotate(degrees = if (isPlaying || isLoading) ringRotation else ringRotation * 0.35f, pivot = center) {
                 drawCircle(
                     brush = Brush.sweepGradient(
                         colorStops = arrayOf(

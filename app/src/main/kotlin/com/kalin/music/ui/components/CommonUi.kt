@@ -212,16 +212,38 @@ fun AnimatedAquaBackground(
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    NeonPurple.copy(alpha = 0.14f * glowStrength),
-                    ElectricCyan.copy(alpha = 0.16f * glowStrength),
+                    NeonPurple.copy(alpha = 0.16f * glowStrength),
+                    ElectricCyan.copy(alpha = 0.18f * glowStrength),
                     Color.Transparent,
                 ),
                 center = c3,
-                radius = w * 0.64f,
+                radius = w * 0.68f,
             ),
             center = c3,
-            radius = w * 0.64f,
+            radius = w * 0.68f,
         )
+
+        // Partículas luminosas flotando suavemente para que el fondo se sienta vivo
+        if (glowStrength > 0.05f) {
+            for (i in 0 until 12) {
+                val seed = i * 1.37f
+                val progress = (drift + i / 12f) % 1f
+                val px = w * (0.08f + ((i * 29) % 84) / 100f + 0.04f * sin(angle + seed))
+                val py = h * (1.05f - progress * 1.15f)
+                val alpha = sin(progress * PI).toFloat().coerceIn(0f, 1f) * 0.28f * glowStrength
+                val radius = (3f + (i % 4) * 2.5f) * (0.85f + 0.25f * pulse)
+                val particleColor = when (i % 3) {
+                    0 -> Color.White
+                    1 -> brightAqua
+                    else -> Color(0xFFC4B5FD)
+                }
+                drawCircle(
+                    color = particleColor.copy(alpha = alpha),
+                    radius = radius.dp.toPx(),
+                    center = Offset(px, py),
+                )
+            }
+        }
     }
 }
 

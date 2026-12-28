@@ -12,7 +12,9 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.kalin.music.data.db.RepeatModeState
 import com.kalin.music.data.db.SongEntity
@@ -79,7 +81,8 @@ class PlaybackController(
     private var sleepJob: Job? = null
     private var resolveJob: Job? = null
     private var singleSourceMode = false
-    private val retriedVideoIds = mutableSetOf<String>()
+    private var currentClientName: String? = null
+    private val failedClientsByVideo = mutableMapOf<String, MutableSet<String>>()
 
     init {
         player.repeatMode = Player.REPEAT_MODE_ALL
@@ -137,16 +140,29 @@ class PlaybackController(
             override fun onPlayerError(error: PlaybackException) {
                 val song = _state.value.currentSong
                 val ytId = song?.let { YouTubeMusicClient.extractVideoId(it.uri) }
-                if (ytId != null && retriedVideoIds.add(ytId)) {
-                    YouTubeMusicClient.invalidateStream(ytId)
-                    playYouTubeTrack(song, forceRefresh = true)
-                    return
+                if (ytId != null) {
+                    val failed = failedClientsByVideo.getOrPut(ytId) { mutableSetOf() }
+                    currentClientName?.let(failed::add)
+                    if (failed.size < 4) {
+                        YouTubeMusicClient.invalidateStream(ytId)
+                        playYouTubeTrack(song, forceRefresh = true, excludeClients = failed.toSet())
+                        return
+                    }
+                }
+                val cause = error.cause
+                val friendlyError = when {
+                    cause is HttpDataSource.InvalidResponseCodeException ->
+                        "YouTube rechazó el audio (HTTP ${cause.responseCode}). Intenta otra versión o revisa tu VPN."
+                    cause is HttpDataSource.HttpDataSourceException ->
+                        "Error de red al cargar el audio (${cause.message ?: "conexión"}). Revisa tu internet."
+                    else ->
+                        error.localizedMessage ?: "No se pudo reproducir este archivo de audio."
                 }
                 _state.update {
                     it.copy(
                         isPlaying = false,
                         isResolvingStream = false,
-                        errorMessage = error.localizedMessage ?: "No se pudo reproducir este archivo de audio.",
+                        errorMessage = friendlyError,
                     )
                 }
             }
@@ -256,8 +272,9 @@ class PlaybackController(
 
         if (YouTubeMusicClient.extractVideoId(song.uri) != null) {
             singleSourceMode = true
-            retriedVideoIds.remove(YouTubeMusicClient.extractVideoId(song.uri))
-            playYouTubeTrack(song, forceRefresh = false)
+            val vid = YouTubeMusicClient.extractVideoId(song.uri)
+            if (vid != null) failedClientsByVideo.remove(vid)
+            playYouTubeTrack(song, forceRefresh = false, excludeClients = emptySet())
             return
         }
 
@@ -281,7 +298,11 @@ class PlaybackController(
         onSongStarted(song)
     }
 
-    private fun playYouTubeTrack(song: SongEntity, forceRefresh: Boolean) {
+    private fun playYouTubeTrack(
+        song: SongEntity,
+        forceRefresh: Boolean,
+        excludeClients: Set<String> = emptySet(),
+    ) {
         val videoId = YouTubeMusicClient.extractVideoId(song.uri) ?: return
         resolveJob?.cancel()
         player.stop()
@@ -293,9 +314,13 @@ class PlaybackController(
             )
         }
         resolveJob = scope.launch {
-            val result = YouTubeMusicClient.resolveAudioStream(videoId, forceRefresh = forceRefresh)
+            val result = YouTubeMusicClient.resolveAudioStream(
+                videoId = videoId,
+                forceRefresh = forceRefresh,
+                excludeClients = excludeClients,
+            )
             result.onSuccess { stream ->
-                // Update song badge metadata with the real resolved audio format
+                currentClientName = stream.clientName
                 val enriched = song.copy(
                     formatLabel = stream.formatLabel,
                     sampleRateHz = stream.sampleRateHz,
@@ -317,10 +342,16 @@ class PlaybackController(
                         mapOf(
                             "Accept" to "*/*",
                             "Accept-Language" to "es-419,es;q=0.9,en;q=0.5",
+                            "Origin" to "https://www.youtube.com",
+                            "Referer" to "https://www.youtube.com/",
                         )
                     )
-                val mediaSource = ProgressiveMediaSource.Factory(httpFactory)
-                    .createMediaSource(enriched.toMediaItem(overrideUri = stream.url))
+                val mediaItem = enriched.toMediaItem(overrideUri = stream.url)
+                val mediaSource = if (stream.isHls) {
+                    HlsMediaSource.Factory(httpFactory).createMediaSource(mediaItem)
+                } else {
+                    ProgressiveMediaSource.Factory(httpFactory).createMediaSource(mediaItem)
+                }
                 player.setMediaSource(mediaSource)
                 player.prepare()
                 player.playWhenReady = true

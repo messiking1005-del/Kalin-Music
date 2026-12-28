@@ -21,6 +21,8 @@ import kotlin.math.abs
 data class ResolvedStream(
     val url: String,
     val userAgent: String,
+    val clientName: String,
+    val isHls: Boolean,
     val sampleRateHz: Int,
     val bitrateKbps: Int,
     val formatLabel: String,
@@ -30,8 +32,9 @@ data class ResolvedStream(
 /**
  * Unauthenticated YouTube Music InnerTube client (no login, no API key).
  * - Uses WEB_REMIX /youtubei/v1/search for live catalog search & trending songs.
- * - Lazily resolves playable direct audio streams via InnerTube /youtubei/v1/player
- *   using a multi-client cascade (ANDROID_VR -> IOS -> ANDROID -> TVHTML5_SIMPLY_EMBEDDED_PLAYER).
+ * - Lazily resolves playable direct/HLS audio streams via InnerTube /youtubei/v1/player,
+ *   probing each candidate with a tiny Range GET to skip HTTP 403 / PO-token blocked URLs
+ *   before handing them to ExoPlayer.
  */
 object YouTubeMusicClient {
 
@@ -63,6 +66,7 @@ object YouTubeMusicClient {
     )
 
     private data class InnerTubeClientProfile(
+        val id: String,
         val name: String,
         val version: String,
         val userAgent: String,
@@ -71,18 +75,7 @@ object YouTubeMusicClient {
 
     private val playerProfiles = listOf(
         InnerTubeClientProfile(
-            name = "ANDROID_VR",
-            version = "1.60.19",
-            userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-            extraFields = mapOf(
-                "androidSdkVersion" to JsonPrimitive(32),
-                "osName" to JsonPrimitive("Android"),
-                "osVersion" to JsonPrimitive("12L"),
-                "deviceMake" to JsonPrimitive("Oculus"),
-                "deviceModel" to JsonPrimitive("Quest 3"),
-            ),
-        ),
-        InnerTubeClientProfile(
+            id = "IOS_HLS",
             name = "IOS",
             version = "20.10.4",
             userAgent = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
@@ -94,6 +87,18 @@ object YouTubeMusicClient {
             ),
         ),
         InnerTubeClientProfile(
+            id = "ANDROID_MUSIC",
+            name = "ANDROID_MUSIC",
+            version = "7.27.52",
+            userAgent = "com.google.android.apps.youtube.music/7.27.52 (Linux; U; Android 14; es_MX) gzip",
+            extraFields = mapOf(
+                "androidSdkVersion" to JsonPrimitive(34),
+                "osName" to JsonPrimitive("Android"),
+                "osVersion" to JsonPrimitive("14"),
+            ),
+        ),
+        InnerTubeClientProfile(
+            id = "ANDROID",
             name = "ANDROID",
             version = "20.10.38",
             userAgent = "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip",
@@ -104,10 +109,33 @@ object YouTubeMusicClient {
             ),
         ),
         InnerTubeClientProfile(
+            id = "TV_EMBED",
             name = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
             version = "2.0",
             userAgent = WEB_USER_AGENT,
+            extraFields = mapOf(
+                "clientScreen" to JsonPrimitive("EMBED"),
+            ),
+        ),
+        InnerTubeClientProfile(
+            id = "MWEB",
+            name = "MWEB",
+            version = "2.20250317.01.00",
+            userAgent = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Mobile Safari/537.36",
             extraFields = emptyMap(),
+        ),
+        InnerTubeClientProfile(
+            id = "ANDROID_VR",
+            name = "ANDROID_VR",
+            version = "1.60.19",
+            userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+            extraFields = mapOf(
+                "androidSdkVersion" to JsonPrimitive(32),
+                "osName" to JsonPrimitive("Android"),
+                "osVersion" to JsonPrimitive("12L"),
+                "deviceMake" to JsonPrimitive("Oculus"),
+                "deviceModel" to JsonPrimitive("Quest 3"),
+            ),
         ),
     )
 
@@ -144,33 +172,43 @@ object YouTubeMusicClient {
     suspend fun resolveAudioStream(
         videoId: String,
         forceRefresh: Boolean = false,
+        excludeClients: Set<String> = emptySet(),
     ): Result<ResolvedStream> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         if (!forceRefresh) {
             val cached = streamCache[videoId]
-            if (cached != null && cached.expiresAtMs > now + 30_000L) {
+            if (cached != null &&
+                cached.clientName !in excludeClients &&
+                cached.expiresAtMs > now + 30_000L
+            ) {
                 return@withContext Result.success(cached)
             }
         }
 
         var lastError: String? = null
         for (profile in playerProfiles) {
-            val attempt = runCatching { requestPlayerStream(videoId, profile) }
-            if (attempt.isSuccess) {
-                val resolved = attempt.getOrNull()
-                if (resolved != null) {
-                    streamCache[videoId] = resolved
-                    return@withContext Result.success(resolved)
-                }
-            } else {
+            if (profile.id in excludeClients) continue
+            val attempt = runCatching { requestPlayerStreamCandidates(videoId, profile) }
+            if (attempt.isFailure) {
                 lastError = attempt.exceptionOrNull()?.message
+                continue
+            }
+            val candidates = attempt.getOrNull().orEmpty()
+            for (candidate in candidates) {
+                val ok = probePlayable(candidate)
+                if (ok) {
+                    streamCache[videoId] = candidate
+                    return@withContext Result.success(candidate)
+                } else {
+                    lastError = "YouTube rechazó el stream (${profile.id})."
+                }
             }
         }
 
         Result.failure(
             IllegalStateException(
                 lastError
-                    ?: "YouTube no permitió reproducir esta pista ahora. Prueba otra versión o revisa si tienes VPN activa."
+                    ?: "YouTube bloqueó el audio de esta pista (HTTP 403). Prueba otra versión o desactiva tu VPN."
             )
         )
     }
@@ -178,6 +216,41 @@ object YouTubeMusicClient {
     fun invalidateStream(videoId: String) {
         streamCache.remove(videoId)
     }
+
+    /**
+     * Checks with a lightweight Range GET (bytes=0-1023) or manifest GET that the resolved
+     * googlevideo URL is actually readable (200/206) and not blocked with HTTP 403.
+     */
+    private fun probePlayable(stream: ResolvedStream): Boolean = runCatching {
+        val conn = (URL(stream.url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            connectTimeout = 5000
+            readTimeout = 5000
+            setRequestProperty("User-Agent", stream.userAgent)
+            setRequestProperty("Origin", "https://www.youtube.com")
+            setRequestProperty("Referer", "https://www.youtube.com/")
+            setRequestProperty("Accept", "*/*")
+            if (!stream.isHls) {
+                setRequestProperty("Range", "bytes=0-1023")
+            }
+        }
+        try {
+            val code = conn.responseCode
+            // Drain tiny response to keep connection happy
+            if (code in 200..299) {
+                conn.inputStream.use { input ->
+                    val buf = ByteArray(256)
+                    input.read(buf)
+                }
+                true
+            } else {
+                false
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrDefault(false)
 
     private fun performSearch(
         query: String,
@@ -375,10 +448,10 @@ object YouTubeMusicClient {
         )
     }
 
-    private fun requestPlayerStream(
+    private fun requestPlayerStreamCandidates(
         videoId: String,
         profile: InnerTubeClientProfile,
-    ): ResolvedStream? {
+    ): List<ResolvedStream> {
         val clientFields = mutableMapOf<String, JsonElement>(
             "clientName" to JsonPrimitive(profile.name),
             "clientVersion" to JsonPrimitive(profile.version),
@@ -402,7 +475,7 @@ object YouTubeMusicClient {
             userAgent = profile.userAgent,
             origin = "https://www.youtube.com",
         )
-        val root = json.parseToJsonElement(body).jsonObjectOrNull() ?: return null
+        val root = json.parseToJsonElement(body).jsonObjectOrNull() ?: return emptyList()
         val playability = root["playabilityStatus"]?.jsonObjectOrNull()
         val status = playability?.stringAt("status").orEmpty()
         if (status != "OK") {
@@ -410,32 +483,70 @@ object YouTubeMusicClient {
             if (!reason.isNullOrBlank()) {
                 throw IllegalStateException("YouTube: $reason")
             }
-            return null
+            return emptyList()
         }
 
-        val streamingData = root["streamingData"]?.jsonObjectOrNull() ?: return null
-        val adaptive = streamingData["adaptiveFormats"]?.jsonArrayOrNull().orEmpty()
-        val audioCandidates = adaptive.mapNotNull { it.jsonObjectOrNull() }.filter { fmt ->
-            val mime = fmt.stringAt("mimeType").orEmpty()
-            mime.startsWith("audio/") && !fmt.stringAt("url").isNullOrBlank()
-        }
+        val streamingData = root["streamingData"]?.jsonObjectOrNull() ?: return emptyList()
+        val candidates = mutableListOf<ResolvedStream>()
 
-        val bestAudio = audioCandidates.sortedWith(
-            compareByDescending<JsonObject> {
-                // Prefer M4A (AAC) for widest ExoPlayer compatibility on all Android phones
-                if (it.stringAt("mimeType").orEmpty().contains("audio/mp4")) 1 else 0
-            }.thenByDescending {
-                it["bitrate"]?.jsonPrimitive?.intOrNull
-                    ?: it["averageBitrate"]?.jsonPrimitive?.intOrNull
-                    ?: 0
-            }
-        ).firstOrNull()
-
-        val chosen = bestAudio ?: streamingData["formats"]?.jsonArrayOrNull()
+        // 1) Progressive muxed formats (e.g. itag 18) — rarely blocked by PO-token 403s
+        val progressive = streamingData["formats"]?.jsonArrayOrNull()
             ?.mapNotNull { it.jsonObjectOrNull() }
-            ?.firstOrNull { !it.stringAt("url").isNullOrBlank() }
-            ?: return null
+            ?.filter { !it.stringAt("url").isNullOrBlank() }
+            .orEmpty()
 
+        // 2) Adaptive audio-only formats (M4A AAC preferred, then Opus WebM)
+        val adaptiveAudio = streamingData["adaptiveFormats"]?.jsonArrayOrNull()
+            ?.mapNotNull { it.jsonObjectOrNull() }
+            ?.filter { fmt ->
+                val mime = fmt.stringAt("mimeType").orEmpty()
+                mime.startsWith("audio/") && !fmt.stringAt("url").isNullOrBlank()
+            }
+            ?.sortedWith(
+                compareByDescending<JsonObject> {
+                    if (it.stringAt("mimeType").orEmpty().contains("audio/mp4")) 1 else 0
+                }.thenByDescending {
+                    it["bitrate"]?.jsonPrimitive?.intOrNull
+                        ?: it["averageBitrate"]?.jsonPrimitive?.intOrNull
+                        ?: 0
+                }
+            )
+            .orEmpty()
+
+        adaptiveAudio.take(2).forEach { fmt ->
+            toResolvedStream(fmt, profile, isHls = false)?.let(candidates::add)
+        }
+
+        // 3) HLS manifest (from IOS client) — great fallback when adaptive chunks throw 403
+        val hlsUrl = streamingData.stringAt("hlsManifestUrl")
+        if (!hlsUrl.isNullOrBlank()) {
+            candidates.add(
+                ResolvedStream(
+                    url = hlsUrl,
+                    userAgent = profile.userAgent,
+                    clientName = profile.id,
+                    isHls = true,
+                    sampleRateHz = 44100,
+                    bitrateKbps = 128,
+                    formatLabel = "HLS",
+                    expiresAtMs = parseExpireMs(hlsUrl),
+                )
+            )
+        }
+
+        progressive.firstOrNull()?.let { fmt ->
+            toResolvedStream(fmt, profile, isHls = false, overrideLabel = "MP4")?.let(candidates::add)
+        }
+
+        return candidates
+    }
+
+    private fun toResolvedStream(
+        chosen: JsonObject,
+        profile: InnerTubeClientProfile,
+        isHls: Boolean,
+        overrideLabel: String? = null,
+    ): ResolvedStream? {
         val url = chosen.stringAt("url") ?: return null
         val mime = chosen.stringAt("mimeType").orEmpty()
         val bitrate = ((chosen["bitrate"]?.jsonPrimitive?.intOrNull
@@ -443,25 +554,26 @@ object YouTubeMusicClient {
             ?: 128000) / 1000).coerceAtLeast(64)
         val sampleRate = chosen.stringAt("audioSampleRate")?.toIntOrNull()
             ?: if (mime.contains("opus") || mime.contains("webm")) 48000 else 44100
-        val label = when {
+        val label = overrideLabel ?: when {
             mime.contains("opus") || mime.contains("webm") -> "OPUS"
             mime.contains("audio/mp4") -> "M4A"
             else -> "YT"
         }
-        val expireSec = expireRegex.find(url)?.groupValues?.getOrNull(1)?.toLongOrNull()
-        val expiresAtMs = if (expireSec != null) {
-            expireSec * 1000L
-        } else {
-            System.currentTimeMillis() + 20 * 60_000L
-        }
         return ResolvedStream(
             url = url,
             userAgent = profile.userAgent,
+            clientName = profile.id,
+            isHls = isHls,
             sampleRateHz = sampleRate,
             bitrateKbps = bitrate,
             formatLabel = label,
-            expiresAtMs = expiresAtMs,
+            expiresAtMs = parseExpireMs(url),
         )
+    }
+
+    private fun parseExpireMs(url: String): Long {
+        val expireSec = expireRegex.find(url)?.groupValues?.getOrNull(1)?.toLongOrNull()
+        return if (expireSec != null) expireSec * 1000L else System.currentTimeMillis() + 20 * 60_000L
     }
 
     private fun postJson(

@@ -1,8 +1,23 @@
 package com.kalin.music.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +52,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -49,10 +65,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -173,6 +193,16 @@ fun FloatingMiniPlayer(
                         modifier = Modifier.size(22.dp).scale(heartScale),
                     )
                 }
+                val ringAnim = rememberInfiniteTransition(label = "mini_ring")
+                val miniRingDeg by ringAnim.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(if (playback.isPlaying || playback.isResolvingStream) 2800 else 7500, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "mini_ring_deg",
+                )
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -181,25 +211,37 @@ fun FloatingMiniPlayer(
                         .testTag("mini_player_play_pause"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .shadow(10.dp, CircleShape, spotColor = NeonPurple)
-                            .clip(CircleShape)
-                            .background(PlayerCoreNavy)
-                            .border(
-                                2.2.dp,
-                                Brush.sweepGradient(listOf(NeonPurpleGlow, NeonAqua, NeonPurple, NeonPurpleGlow)),
-                                CircleShape,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (playback.isPlaying) "Pausar" else "Reproducir",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp),
+                    Canvas(modifier = Modifier.size(42.dp)) {
+                        drawCircle(color = PlayerCoreNavy, radius = size.minDimension / 2f - 2.dp.toPx())
+                        rotate(degrees = miniRingDeg) {
+                            drawCircle(
+                                brush = Brush.sweepGradient(listOf(NeonPurpleGlow, NeonAqua, NeonPurple, NeonPurpleGlow)),
+                                radius = size.minDimension / 2f - 1.5.dp.toPx(),
+                                style = Stroke(width = 2.4.dp.toPx()),
+                            )
+                        }
+                    }
+                    when {
+                        playback.isResolvingStream -> CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp),
                         )
+                        else -> AnimatedContent(
+                            targetState = playback.isPlaying,
+                            transitionSpec = {
+                                (scaleIn(spring(dampingRatio = 0.45f)) + fadeIn(tween(140))) togetherWith
+                                    (scaleOut(tween(110)) + fadeOut(tween(110)))
+                            },
+                            label = "mini_play_morph",
+                        ) { playing ->
+                            Icon(
+                                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (playing) "Pausar" else "Reproducir",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -280,6 +322,17 @@ fun FloatingPillNavBar(
                         label = "tab_scale",
                     )
 
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.18f else 0.96f,
+                        animationSpec = spring(dampingRatio = 0.42f, stiffness = 520f),
+                        label = "tab_icon_scale",
+                    )
+                    val iconOffsetY by animateDpAsState(
+                        targetValue = if (selected) (-1).dp else 0.dp,
+                        animationSpec = spring(dampingRatio = 0.5f, stiffness = 420f),
+                        label = "tab_icon_y",
+                    )
+
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -291,7 +344,7 @@ fun FloatingPillNavBar(
                             .then(
                                 if (selected) Modifier.border(
                                     1.dp,
-                                    FrostedBorder.copy(alpha = 0.75f),
+                                    FrostedBorder.copy(alpha = 0.78f),
                                     CircleShape,
                                 ) else Modifier
                             )
@@ -308,9 +361,19 @@ fun FloatingPillNavBar(
                                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                                 contentDescription = tab.label,
                                 tint = iconTint,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                        translationY = iconOffsetY.toPx()
+                                    },
                             )
-                            if (selected) {
+                            AnimatedVisibility(
+                                visible = selected,
+                                enter = fadeIn(tween(180)) + scaleIn(spring(dampingRatio = 0.6f), initialScale = 0.8f),
+                                exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.8f),
+                            ) {
                                 Text(
                                     text = tab.label,
                                     style = MaterialTheme.typography.labelSmall,
