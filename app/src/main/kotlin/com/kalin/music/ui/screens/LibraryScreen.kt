@@ -71,11 +71,13 @@ import com.kalin.music.data.db.SongEntity
 import com.kalin.music.data.db.SortOption
 import com.kalin.music.playback.PlaybackUiState
 import com.kalin.music.ui.components.AnimatedGlassCircleButton
+import com.kalin.music.ui.components.AnimatedGlowIconButton
 import com.kalin.music.ui.components.ArtworkImage
 import com.kalin.music.ui.components.EmptyStateCard
 import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.PlaylistEditorDialog
 import com.kalin.music.ui.components.SongRow
+import com.kalin.music.ui.components.rememberLiquidGlassBorderBrush
 import com.kalin.music.ui.theme.AquaAbyss
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedBorder
@@ -195,10 +197,13 @@ fun LibraryScreen(
                                 sizeDp = 42.dp,
                                 iconSizeDp = 21.dp,
                             )
+                            val sortMenuBorder = rememberLiquidGlassBorderBrush(durationMs = 7400, alphaScale = 1f)
                             DropdownMenu(
                                 expanded = sortMenuExpanded,
                                 onDismissRequest = { sortMenuExpanded = false },
-                                modifier = Modifier.background(Color(0xF008414E)),
+                                modifier = Modifier
+                                    .background(Color(0xEE000A30))
+                                    .border(1.1.dp, sortMenuBorder, RoundedCornerShape(14.dp)),
                             ) {
                                 SortOption.entries.forEach { opt ->
                                     DropdownMenuItem(
@@ -217,13 +222,14 @@ fun LibraryScreen(
                 Spacer(Modifier.height(10.dp))
 
                 // Escáner de música del dispositivo
+                val scannerBorder = rememberLiquidGlassBorderBrush(durationMs = 8800, alphaScale = 0.85f)
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = FrostedGlass,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(end = 8.dp)
-                        .border(1.dp, FrostedBorder.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                        .border(1.05.dp, scannerBorder, RoundedCornerShape(20.dp))
                         .clip(RoundedCornerShape(20.dp))
                         .clickable(enabled = !isScanning) { permissionLauncher.launch(audioPermission) },
                 ) {
@@ -246,7 +252,7 @@ fun LibraryScreen(
                             Text(
                                 text = "Escanea archivos MP3, FLAC, M4A, OPUS y WAV locales",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFFD9F7FA),
+                                color = Color(0xFFD4E2EE),
                             )
                         }
                         Text(
@@ -372,7 +378,7 @@ fun LibraryScreen(
                                 Text(
                                     text = pw.playlist.description.ifBlank { "${pw.songs.size} pista(s)" },
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFFD9F7FA),
+                                    color = Color(0xFFD4E2EE),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -410,7 +416,7 @@ fun LibraryScreen(
                             Text(
                                 text = "${lead.artist} • ${tracks.size} pista(s)",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFFD9F7FA),
+                                color = Color(0xFFD4E2EE),
                             )
                         }
                     }
@@ -440,7 +446,7 @@ fun LibraryScreen(
                             Text(
                                 text = "${tracks.size} pista(s)",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFFD9F7FA),
+                                color = Color(0xFFD4E2EE),
                             )
                         }
                     }
@@ -637,7 +643,7 @@ fun PlaylistDetailScreen(
                     Text(
                         text = playlist.description,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFFD9F7FA),
+                        color = Color(0xFFD4E2EE),
                     )
                 }
                 Spacer(Modifier.height(16.dp))
@@ -693,17 +699,17 @@ fun PlaylistDetailScreen(
                         trailingContent = {
                             Row {
                                 if (idx > 0) {
-                                    IconButton(onClick = { onMoveSong(idx, idx - 1) }) {
+                                    AnimatedGlowIconButton(onClick = { onMoveSong(idx, idx - 1) }) {
                                         Icon(Icons.Rounded.ArrowUpward, contentDescription = "Subir", tint = Color.White, modifier = Modifier.size(18.dp))
                                     }
                                 }
                                 if (idx < songs.lastIndex) {
-                                    IconButton(onClick = { onMoveSong(idx, idx + 1) }) {
+                                    AnimatedGlowIconButton(onClick = { onMoveSong(idx, idx + 1) }) {
                                         Icon(Icons.Rounded.ArrowDownward, contentDescription = "Bajar", tint = Color.White, modifier = Modifier.size(18.dp))
                                     }
                                 }
-                                IconButton(onClick = { onRemoveSong(song.id) }) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Quitar de playlist", tint = Color(0xFFD9F7FA), modifier = Modifier.size(18.dp))
+                                AnimatedGlowIconButton(onClick = { onRemoveSong(song.id) }) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "Quitar de playlist", tint = Color(0xFFD4E2EE), modifier = Modifier.size(18.dp))
                                 }
                             }
                         },

@@ -10,6 +10,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
@@ -21,7 +22,7 @@ import androidx.compose.ui.unit.sp
 import com.kalin.music.R
 import com.kalin.music.data.db.ThemeMode
 
-// Tipografía geométrica redondeada y limpia idéntica al estilo de la imagen de referencia
+// Tipografía geométrica redondeada y limpia
 val KalinDisplayFont = FontFamily(
     Font(R.font.poppins, FontWeight.Normal),
     Font(R.font.poppins, FontWeight.Medium),
@@ -42,42 +43,76 @@ val KalinMonoFont = FontFamily(
     Font(R.font.outfit, FontWeight.Bold),
 )
 
-// Paleta exacta extraída de la imagen de referencia (turquesa océano brillante + vidrio esmerilado + anillo neón púrpura/cian)
-val AquaDeepTop = Color(0xFF0E6C7A)
-val AquaBrightGlow = Color(0xFF15D8D6)
-val AquaMidTeal = Color(0xFF1198A6)
-val AquaOceanBottom = Color(0xFF094552)
-val AquaAbyss = Color(0xFF052B34)
+// =========================================================================
+// PALETA OFICIAL: AQUA NOVA – MIDNIGHT
+// Base exclusiva: Midnight Blue (#000C3B), Nova Violet (#B000D8), Aqua Cyan (#00C9C9)
+// =========================================================================
+val MidnightBlue = Color(0xFF000C3B)       // Oficial
+val NovaViolet = Color(0xFFB000D8)         // Oficial
+val AquaCyan = Color(0xFF00C9C9)           // Oficial
 
-// Superficies tipo vidrio esmerilado sobre fondo turquesa
-val FrostedGlass = Color(0x36043A46)
-val FrostedGlassHigh = Color(0x4D074A59)
-val FrostedGlassPill = Color(0x420A4D5C)
-val FrostedBorder = Color(0x52B7F7FA)
-val FrostedBorderSubtle = Color(0x2E9CF2F8)
+// Variaciones de luminosidad y profundidad derivadas exclusivamente de la paleta oficial
+val MidnightLyricsBase = Color(0xFF000519) // Base oscura exclusiva de Letras (Modo Midnight)
+val MidnightDeep = Color(0xFF000723)
+val MidnightIndigo = Color(0xFF0C0A42)     // Matiz sutil entre #000C3B y #B000D8
+val MidnightLift = Color(0xFF041452)
+val NovaVioletSoft = Color(0xFFD05CEB)     // Luz especular derivada de #B000D8
+val NovaVioletDeep = Color(0xFF3E0054)     // Sombra translúcida derivada de #B000D8
+val AquaCyanSoft = Color(0xFF66E6E6)       // Luz especular derivada de #00C9C9
+val AquaCyanDeep = Color(0xFF004F5C)       // Sombra translúcida derivada de #00C9C9
 
-// Acentos brillantes y neón púrpura/cian del botón central de reproducción
-val ElectricCyan = Color(0xFF22E5E2)
-val NeonAqua = Color(0xFF7CF7F6)
-val CobaltNeon = Color(0xFF7C3AED)
-val DeepCobalt = Color(0xFF0B5868)
-val NeonPurple = Color(0xFFA855F7)
-val NeonPurpleGlow = Color(0xFFC084FC)
-val NeonRingCyan = Color(0xFF22D3EE)
-val PlayerCoreNavy = Color(0xFF081427)
+// Alias semánticos compatibles con todos los componentes existentes
+val AquaDeepTop = MidnightBlue
+val AquaBrightGlow = AquaCyan
+val AquaMidTeal = AquaCyanDeep
+val AquaOceanBottom = MidnightDeep
+val AquaAbyss = MidnightLyricsBase
 
-// Textos y bordes nítidos con contraste alto
+// Superficies Liquid Glass translúcidas con bordes suaves y reflejos discretos
+val FrostedGlass = Color(0x52000C3B)
+val FrostedGlassHigh = Color(0x70021046)
+val FrostedGlassPill = Color(0x8000092D)
+val FrostedGlassMenu = Color(0xEE000A30)
+val FrostedBorder = Color(0x4A66E6E6)
+val FrostedBorderSubtle = Color(0x2EB000D8)
+
+// Acentos luminosos sutiles derivados de #00C9C9 y #B000D8
+val ElectricCyan = AquaCyan
+val NeonAqua = AquaCyanSoft
+val CobaltNeon = NovaViolet
+val DeepCobalt = MidnightLift
+val NeonPurple = NovaViolet
+val NeonPurpleGlow = NovaVioletSoft
+val NeonRingCyan = AquaCyan
+val PlayerCoreNavy = MidnightLyricsBase
+
+// Textos con contraste alto y elegante
 val ChromeSilver = Color(0xFFFFFFFF)
-val SteelSilver = Color(0xFFD5F3F7)
-val MutedAquaText = Color(0xFFAADFE6)
+val SteelSilver = Color(0xFFD4E2EE)
+val MutedAquaText = Color(0xFF9FBCCE)
 val NeonBorder = FrostedBorder
 val SubtleBorder = FrostedBorderSubtle
-val SuccessMint = Color(0xFF5EEAD4)
-val RoseLike = Color(0xFF7CF7F6)
-val SubtleBlackEdge = Color(0xDE031D24)
+val SuccessMint = AquaCyanSoft
+val RoseLike = AquaCyanSoft
+val SubtleBlackEdge = Color(0xBA000519)
+
+val LiquidGlassBorderBrush: Brush = Brush.linearGradient(
+    colors = listOf(
+        AquaCyanSoft.copy(alpha = 0.42f),
+        Color.White.copy(alpha = 0.22f),
+        NovaVioletSoft.copy(alpha = 0.30f),
+    ),
+)
+
+val LiquidGlassHighlightBrush: Brush = Brush.verticalGradient(
+    colors = listOf(
+        Color.White.copy(alpha = 0.09f),
+        Color.Transparent,
+    ),
+)
 
 val NeonTextGlow = Shadow(
-    color = Color(0x8002222A),
+    color = Color(0x99000519),
     offset = Offset(0f, 1.5f),
     blurRadius = 8f,
 )
@@ -114,7 +149,7 @@ val KalinTypography = Typography(
         lineHeight = 22.sp,
         letterSpacing = 0.15.sp,
         shadow = Shadow(
-            color = Color(0x6602222A),
+            color = Color(0x80000519),
             offset = Offset(0f, 1f),
             blurRadius = 5f,
         ),
@@ -172,41 +207,41 @@ val KalinShapes = Shapes(
 @Composable
 fun KalinMusicTheme(
     themeMode: ThemeMode = ThemeMode.OBSIDIAN,
-    accentColor: Color = ElectricCyan,
+    accentColor: Color = AquaCyan,
     content: @Composable () -> Unit,
 ) {
     val animatedAccent by animateColorAsState(
         targetValue = accentColor,
-        animationSpec = tween(durationMillis = 500),
+        animationSpec = tween(durationMillis = 700),
         label = "accent_anim",
     )
 
     val isDarker = themeMode == ThemeMode.PURE_BLACK
     val colorScheme = darkColorScheme(
         primary = animatedAccent,
-        onPrimary = Color(0xFF03232B),
-        primaryContainer = if (isDarker) Color(0x66063440) else Color(0x55128E9C),
+        onPrimary = MidnightLyricsBase,
+        primaryContainer = if (isDarker) Color(0x66000826) else Color(0x55004F5C),
         onPrimaryContainer = ChromeSilver,
-        secondary = NeonAqua,
-        onSecondary = AquaAbyss,
-        secondaryContainer = if (isDarker) Color(0x4D052D38) else FrostedGlassHigh,
+        secondary = AquaCyanSoft,
+        onSecondary = MidnightLyricsBase,
+        secondaryContainer = if (isDarker) Color(0x52000723) else FrostedGlassHigh,
         onSecondaryContainer = ChromeSilver,
-        tertiary = NeonPurple,
+        tertiary = NovaViolet,
         onTertiary = ChromeSilver,
         background = Color.Transparent,
         onBackground = ChromeSilver,
-        surface = if (isDarker) Color(0xCC062831) else Color(0xCC0A5564),
+        surface = if (isDarker) Color(0xCC000519) else Color(0xCC000C3B),
         onSurface = ChromeSilver,
-        surfaceVariant = if (isDarker) Color(0x5904252E) else FrostedGlass,
+        surfaceVariant = if (isDarker) Color(0x59000723) else FrostedGlass,
         onSurfaceVariant = SteelSilver,
-        surfaceContainerLowest = Color(0xFF052B34),
-        surfaceContainerLow = Color(0x66073E4B),
-        surfaceContainer = if (isDarker) Color(0x77052D37) else FrostedGlassHigh,
-        surfaceContainerHigh = Color(0x660C6172),
-        surfaceContainerHighest = Color(0x8810778B),
+        surfaceContainerLowest = MidnightLyricsBase,
+        surfaceContainerLow = Color(0x66000A30),
+        surfaceContainer = if (isDarker) Color(0x78000723) else FrostedGlassHigh,
+        surfaceContainerHigh = Color(0x66041452),
+        surfaceContainerHighest = Color(0x80100D4A),
         outline = FrostedBorder,
         outlineVariant = FrostedBorderSubtle,
-        error = Color(0xFFFDA4AF),
+        error = Color(0xFFF49AC1),
     )
 
     MaterialTheme(

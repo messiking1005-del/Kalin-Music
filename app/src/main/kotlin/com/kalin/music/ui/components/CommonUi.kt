@@ -60,8 +60,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -77,17 +80,21 @@ import coil3.compose.AsyncImage
 import com.kalin.music.R
 import com.kalin.music.data.db.SongEntity
 import com.kalin.music.data.db.ThemeMode
-import com.kalin.music.ui.theme.AquaAbyss
-import com.kalin.music.ui.theme.AquaBrightGlow
-import com.kalin.music.ui.theme.AquaDeepTop
-import com.kalin.music.ui.theme.AquaMidTeal
-import com.kalin.music.ui.theme.AquaOceanBottom
+import com.kalin.music.ui.theme.AquaCyan
+import com.kalin.music.ui.theme.AquaCyanDeep
+import com.kalin.music.ui.theme.AquaCyanSoft
 import com.kalin.music.ui.theme.ChromeSilver
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedBorder
 import com.kalin.music.ui.theme.FrostedGlass
+import com.kalin.music.ui.theme.FrostedGlassMenu
+import com.kalin.music.ui.theme.LiquidGlassBorderBrush
+import com.kalin.music.ui.theme.MidnightBlue
+import com.kalin.music.ui.theme.MidnightLyricsBase
 import com.kalin.music.ui.theme.NeonAqua
-import com.kalin.music.ui.theme.NeonPurple
+import com.kalin.music.ui.theme.NovaViolet
+import com.kalin.music.ui.theme.NovaVioletSoft
+import com.kalin.music.ui.theme.SteelSilver
 import com.kalin.music.ui.theme.SubtleBlackEdge
 import java.util.Locale
 import kotlin.math.PI
@@ -112,143 +119,99 @@ val LocalGlowIntensity = compositionLocalOf { 0.72f }
 val LocalTextOutlineEnabled = compositionLocalOf { true }
 
 /**
- * Fondo turquesa oceánico animado compartido por TODAS las pantallas de la app,
- * fiel a los colores luminosos y respiración ambiental de la imagen de referencia.
+ * Wrapper compatible que renderiza el sistema oficial Liquid Glass AQUA NOVA – MIDNIGHT.
  */
 @Composable
 fun AnimatedAquaBackground(
     themeMode: ThemeMode,
     modifier: Modifier = Modifier,
+    mode: LiquidGlassMode = LiquidGlassMode.AMBIENT,
 ) {
-    val glowStrength = LocalGlowIntensity.current.coerceIn(0f, 1f)
-    val darker = themeMode == ThemeMode.PURE_BLACK
-    val transition = rememberInfiniteTransition(label = "aqua_bg")
-
-    val drift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "aqua_drift",
+    LiquidGlassBackground(
+        themeMode = themeMode,
+        mode = mode,
+        modifier = modifier,
     )
-    val pulse by transition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "aqua_pulse",
-    )
-
-    val topCol = if (darker) Color(0xFF073B47) else AquaDeepTop
-    val midCol = if (darker) Color(0xFF0A6674) else AquaMidTeal
-    val botCol = if (darker) AquaAbyss else AquaOceanBottom
-    val brightAqua = if (darker) Color(0xFF0FB5B8) else AquaBrightGlow
-
-    Canvas(modifier = modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-        val angle = drift * 2f * PI.toFloat()
-
-        // Base degradada océano turquesa
-        drawRect(
-            brush = Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.0f to topCol,
-                    0.42f to midCol,
-                    0.78f to AquaOceanBottom,
-                    1.0f to botCol,
-                ),
-            ),
-        )
-
-        val orbScale = (0.45f + 0.55f * glowStrength) * pulse
-
-        // Resplandor central turquesa vibrante (como detrás de la carátula en la imagen)
-        val c1 = Offset(
-            x = w * (0.5f + 0.14f * cos(angle)),
-            y = h * (0.34f + 0.08f * sin(angle)),
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    brightAqua.copy(alpha = (0.52f * orbScale).coerceAtMost(0.72f)),
-                    midCol.copy(alpha = 0.22f * glowStrength),
-                    Color.Transparent,
-                ),
-                center = c1,
-                radius = w * 0.92f * orbScale,
-            ),
-            center = c1,
-            radius = w * 0.92f * orbScale,
-        )
-
-        // Brillo lateral izquierdo agua marina
-        val c2 = Offset(
-            x = w * (0.14f + 0.12f * sin(angle * 0.8f)),
-            y = h * (0.58f + 0.10f * cos(angle * 0.8f)),
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color(0xFF28EFEA).copy(alpha = 0.34f * glowStrength),
-                    Color.Transparent,
-                ),
-                center = c2,
-                radius = w * 0.72f,
-            ),
-            center = c2,
-            radius = w * 0.72f,
-        )
-
-        // Toque sutil violeta/cian en la zona inferior (eco del botón neon)
-        val c3 = Offset(
-            x = w * (0.52f + 0.18f * sin(angle + 1.4f)),
-            y = h * (0.86f + 0.05f * cos(angle)),
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    NeonPurple.copy(alpha = 0.16f * glowStrength),
-                    ElectricCyan.copy(alpha = 0.18f * glowStrength),
-                    Color.Transparent,
-                ),
-                center = c3,
-                radius = w * 0.68f,
-            ),
-            center = c3,
-            radius = w * 0.68f,
-        )
-
-        // Partículas luminosas flotando suavemente para que el fondo se sienta vivo
-        if (glowStrength > 0.05f) {
-            for (i in 0 until 12) {
-                val seed = i * 1.37f
-                val progress = (drift + i / 12f) % 1f
-                val px = w * (0.08f + ((i * 29) % 84) / 100f + 0.04f * sin(angle + seed))
-                val py = h * (1.05f - progress * 1.15f)
-                val alpha = sin(progress * PI).toFloat().coerceIn(0f, 1f) * 0.28f * glowStrength
-                val radius = (3f + (i % 4) * 2.5f) * (0.85f + 0.25f * pulse)
-                val particleColor = when (i % 3) {
-                    0 -> Color.White
-                    1 -> brightAqua
-                    else -> Color(0xFFC4B5FD)
-                }
-                drawCircle(
-                    color = particleColor.copy(alpha = alpha),
-                    radius = radius.dp.toPx(),
-                    center = Offset(px, py),
-                )
-            }
-        }
-    }
 }
 
 /**
- * Botón circular con efecto de vidrio esmerilado y animación elástica al presionar.
+ * Ángulo continuo (0..360°) para anillos luminosos giratorios Liquid Glass.
+ */
+@Composable
+fun rememberNeonRingAngle(durationMs: Int = 9500, label: String = "neon_ring_angle"): Float {
+    val reduceMotion = rememberReducedMotionEnabled()
+    if (reduceMotion) return 0f
+    val transition = rememberInfiniteTransition(label = "${label}_tx")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = durationMs, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = label,
+    )
+    return angle
+}
+
+/**
+ * Pulso suave de respiración para halos y ventanas flotantes.
+ */
+@Composable
+fun rememberAmbientPulse(
+    minValue: Float = 0.94f,
+    maxValue: Float = 1.06f,
+    durationMs: Int = 3800,
+    label: String = "ambient_pulse",
+): Float {
+    val reduceMotion = rememberReducedMotionEnabled()
+    if (reduceMotion) return 1f
+    val transition = rememberInfiniteTransition(label = "${label}_tx")
+    val value by transition.animateFloat(
+        initialValue = minValue,
+        targetValue = maxValue,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = label,
+    )
+    return value
+}
+
+/**
+ * Borde luminoso Liquid Glass que fluye suavemente entre Aqua Cyan y Nova Violet,
+ * pensado para todas las ventanas flotantes, barras, tarjetas y diálogos.
+ */
+@Composable
+fun rememberLiquidGlassBorderBrush(
+    durationMs: Int = 8500,
+    alphaScale: Float = 1f,
+): Brush {
+    val reduceMotion = rememberReducedMotionEnabled()
+    if (reduceMotion) return LiquidGlassBorderBrush
+    val angle = rememberNeonRingAngle(durationMs = durationMs, label = "lg_border_angle")
+    val rad = angle * (PI.toFloat() / 180f)
+    val sx = 180f + 160f * cos(rad)
+    val sy = 140f + 140f * sin(rad)
+    val ex = 420f - 160f * cos(rad)
+    val ey = 320f - 140f * sin(rad)
+    val a = alphaScale.coerceIn(0.2f, 1.4f)
+    return Brush.linearGradient(
+        colors = listOf(
+            AquaCyanSoft.copy(alpha = (0.58f * a).coerceAtMost(0.92f)),
+            Color.White.copy(alpha = (0.34f * a).coerceAtMost(0.68f)),
+            NovaVioletSoft.copy(alpha = (0.56f * a).coerceAtMost(0.92f)),
+            AquaCyan.copy(alpha = (0.48f * a).coerceAtMost(0.88f)),
+        ),
+        start = Offset(sx, sy),
+        end = Offset(ex, ey),
+    )
+}
+
+/**
+ * Botón circular Liquid Glass con anillo giratorio Nova Violet ↔ Aqua Cyan
+ * (estilo coordinado con el botón de Play) y rebote elástico al presionar.
  */
 @Composable
 fun AnimatedGlassCircleButton(
@@ -259,15 +222,27 @@ fun AnimatedGlassCircleButton(
     sizeDp: Dp = 46.dp,
     iconSizeDp: Dp = 24.dp,
     tint: Color = Color.White,
-    containerColor: Color = Color(0x36FFFFFF),
+    containerColor: Color = Color(0x66000A30),
     borderColor: Color = FrostedBorder,
+    active: Boolean = false,
+    ringDurationMs: Int = 9500,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.86f else 1f,
-        animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
+        targetValue = if (pressed) 0.86f else if (active) 1.06f else 1f,
+        animationSpec = spring(dampingRatio = 0.48f, stiffness = 460f),
         label = "glass_btn_scale",
+    )
+    val ringDeg = rememberNeonRingAngle(
+        durationMs = if (active) (ringDurationMs * 0.65f).toInt() else ringDurationMs,
+        label = "glass_circle_ring",
+    )
+    val haloPulse = rememberAmbientPulse(
+        minValue = if (active) 0.90f else 0.95f,
+        maxValue = if (active) 1.12f else 1.04f,
+        durationMs = if (active) 2600 else 4200,
+        label = "glass_circle_halo",
     )
 
     Box(
@@ -281,21 +256,178 @@ fun AnimatedGlassCircleButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(sizeDp)
-                .clip(CircleShape)
-                .background(containerColor)
-                .border(1.1.dp, borderColor, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = tint,
-                modifier = Modifier.size(iconSizeDp),
+        Canvas(modifier = Modifier.size(sizeDp + 6.dp)) {
+            val r = size.minDimension / 2f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            // Halo radial suave coordinado con el botón Play
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        (if (active) AquaCyan else NovaViolet).copy(alpha = if (active) 0.34f else 0.18f),
+                        (if (active) NovaViolet else AquaCyan).copy(alpha = if (active) 0.18f else 0.08f),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = r * haloPulse,
+                ),
+                center = center,
+                radius = r * haloPulse,
             )
+            // Núcleo translúcido Midnight
+            drawCircle(
+                color = containerColor,
+                radius = r - 3.dp.toPx(),
+                center = center,
+            )
+            // Anillo giratorio Nova Violet ↔ Aqua Cyan
+            rotate(degrees = ringDeg, pivot = center) {
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        colorStops = arrayOf(
+                            0.0f to NovaVioletSoft.copy(alpha = if (active) 0.95f else 0.56f),
+                            0.28f to NovaViolet.copy(alpha = if (active) 0.90f else 0.44f),
+                            0.55f to AquaCyan.copy(alpha = if (active) 0.95f else 0.58f),
+                            0.82f to AquaCyanSoft.copy(alpha = if (active) 0.92f else 0.50f),
+                            1.0f to NovaVioletSoft.copy(alpha = if (active) 0.95f else 0.56f),
+                        ),
+                        center = center,
+                    ),
+                    radius = r - 3.dp.toPx(),
+                    center = center,
+                    style = Stroke(width = if (active) 1.9.dp.toPx() else 1.25.dp.toPx()),
+                )
+            }
         }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier
+                .size(iconSizeDp)
+                .graphicsLayer {
+                    val iconPulse = if (active) 0.96f + (haloPulse - 0.9f) * 0.3f else 1f
+                    scaleX = iconPulse
+                    scaleY = iconPulse
+                },
+        )
+    }
+}
+
+/**
+ * Emblema circular con anillo giratorio para iconos decorativos y encabezados de tarjetas.
+ */
+@Composable
+fun AnimatedGlowIconBadge(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    sizeDp: Dp = 36.dp,
+    iconSizeDp: Dp = 19.dp,
+    tint: Color = AquaCyanSoft,
+) {
+    val ringDeg = rememberNeonRingAngle(durationMs = 10500, label = "badge_ring")
+    val pulse = rememberAmbientPulse(minValue = 0.94f, maxValue = 1.07f, durationMs = 3900, label = "badge_pulse")
+
+    Box(modifier = modifier.size(sizeDp), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        AquaCyan.copy(alpha = 0.24f),
+                        NovaViolet.copy(alpha = 0.14f),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = r * pulse,
+                ),
+                center = center,
+                radius = r * pulse,
+            )
+            drawCircle(
+                color = Color(0x70000A30),
+                radius = r - 2.dp.toPx(),
+                center = center,
+            )
+            rotate(degrees = ringDeg, pivot = center) {
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        listOf(NovaVioletSoft, AquaCyan, NovaViolet, AquaCyanSoft, NovaVioletSoft),
+                        center = center,
+                    ),
+                    radius = r - 2.dp.toPx(),
+                    center = center,
+                    style = Stroke(width = 1.35.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(iconSizeDp),
+        )
+    }
+}
+
+/**
+ * IconButton animado con halo giratorio discreto y rebote elástico al tocar.
+ */
+@Composable
+fun AnimatedGlowIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    active: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = when {
+            pressed -> 0.80f
+            active -> 1.12f
+            else -> 1f
+        },
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
+        label = "glow_icon_btn_scale",
+    )
+    val ringDeg = rememberNeonRingAngle(durationMs = 9000, label = "glow_icon_ring")
+
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .scale(scale)
+            .clip(CircleShape)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (active || pressed) {
+            Canvas(modifier = Modifier.size(38.dp)) {
+                val r = size.minDimension / 2f
+                val center = Offset(size.width / 2f, size.height / 2f)
+                rotate(degrees = ringDeg, pivot = center) {
+                    drawCircle(
+                        brush = Brush.sweepGradient(
+                            listOf(
+                                AquaCyan.copy(alpha = 0.72f),
+                                NovaVioletSoft.copy(alpha = 0.68f),
+                                AquaCyanSoft.copy(alpha = 0.72f),
+                            ),
+                            center = center,
+                        ),
+                        radius = r - 1.dp.toPx(),
+                        style = Stroke(width = 1.4.dp.toPx()),
+                    )
+                }
+            }
+        }
+        content()
     }
 }
 
@@ -375,7 +507,7 @@ fun ArtworkImage(
     artworkUri: String?,
     contentDescription: String,
     modifier: Modifier = Modifier,
-    accentHex: Long = 0xFF15D8D6L,
+    accentHex: Long = 0xFF00C9C9L,
     cornerRadius: Dp = 16.dp,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
@@ -389,8 +521,8 @@ fun ArtworkImage(
             .background(
                 Brush.linearGradient(
                     listOf(
-                        Color(0xFF16A6B2).copy(alpha = 0.72f),
-                        Color(0xFF063B47),
+                        AquaCyanDeep.copy(alpha = 0.68f),
+                        MidnightBlue,
                     )
                 )
             ),
@@ -399,7 +531,7 @@ fun ArtworkImage(
         Icon(
             imageVector = Icons.Rounded.MusicNote,
             contentDescription = null,
-            tint = NeonAqua.copy(alpha = 0.7f),
+            tint = AquaCyanSoft.copy(alpha = 0.72f),
             modifier = Modifier.size(26.dp),
         )
         if (!artworkUri.isNullOrBlank()) {
@@ -421,16 +553,17 @@ fun AudioFormatBadge(
     modifier: Modifier = Modifier,
     accentColor: Color = NeonAqua,
 ) {
+    val borderBrush = rememberLiquidGlassBorderBrush(durationMs = 9500, alphaScale = 0.72f)
     Surface(
         shape = CircleShape,
-        color = Color(0x3D04333E),
-        modifier = modifier.border(1.dp, FrostedBorder.copy(alpha = 0.75f), CircleShape),
+        color = Color(0x70000A30),
+        modifier = modifier.border(0.9.dp, borderBrush, CircleShape),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = SteelSilver,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
@@ -503,12 +636,24 @@ fun SongRow(
     val rowBg = if (isCurrent) {
         Brush.horizontalGradient(
             listOf(
-                Color(0x5215D8D6),
-                Color(0x36064A59),
+                AquaCyan.copy(alpha = 0.22f),
+                NovaViolet.copy(alpha = 0.14f),
+                MidnightBlue.copy(alpha = 0.45f),
             )
         )
     } else {
-        Brush.horizontalGradient(listOf(FrostedGlass.copy(alpha = 0.25f), FrostedGlass.copy(alpha = 0.14f)))
+        Brush.horizontalGradient(
+            listOf(
+                MidnightBlue.copy(alpha = 0.36f),
+                MidnightLyricsBase.copy(alpha = 0.26f),
+            )
+        )
+    }
+
+    val animatedBorder = if (isCurrent) {
+        rememberLiquidGlassBorderBrush(durationMs = 6800, alphaScale = 1.05f)
+    } else {
+        Brush.horizontalGradient(listOf(FrostedBorder.copy(alpha = 0.30f), NovaVioletSoft.copy(alpha = 0.18f)))
     }
 
     Row(
@@ -518,8 +663,8 @@ fun SongRow(
             .clip(RoundedCornerShape(18.dp))
             .background(rowBg)
             .border(
-                width = if (isCurrent) 1.2.dp else 0.7.dp,
-                color = if (isCurrent) NeonAqua.copy(alpha = 0.85f) else FrostedBorder.copy(alpha = 0.25f),
+                width = if (isCurrent) 1.2.dp else 0.75.dp,
+                brush = animatedBorder,
                 shape = RoundedCornerShape(18.dp),
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -536,8 +681,8 @@ fun SongRow(
                 modifier = Modifier
                     .fillMaxSize()
                     .border(
-                        1.dp,
-                        if (isCurrent) Color.White.copy(alpha = 0.8f) else FrostedBorder.copy(alpha = 0.35f),
+                        0.9.dp,
+                        if (isCurrent) AquaCyanSoft.copy(alpha = 0.75f) else FrostedBorder.copy(alpha = 0.28f),
                         RoundedCornerShape(13.dp),
                     ),
             )
@@ -546,10 +691,10 @@ fun SongRow(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(RoundedCornerShape(13.dp))
-                        .background(Color(0x8803222A)),
+                        .background(MidnightLyricsBase.copy(alpha = 0.62f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    PlayingEqualizerBars(color = NeonAqua, isPlaying = isPlaying)
+                    PlayingEqualizerBars(color = AquaCyan, isPlaying = isPlaying)
                 }
             }
         }
@@ -562,15 +707,15 @@ fun SongRow(
                     text = song.title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     fillColor = Color.White,
-                    glowColor = NeonAqua,
-                    strokeWidthDp = 1.2.dp,
-                    glowRadius = 10f,
+                    glowColor = AquaCyan,
+                    strokeWidthDp = 1.0.dp,
+                    glowRadius = 8f,
                 )
             } else {
                 Text(
                     text = song.title,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        shadow = Shadow(color = Color(0xAA021C22), offset = Offset(0f, 1f), blurRadius = 3f)
+                        shadow = Shadow(color = MidnightLyricsBase.copy(alpha = 0.7f), offset = Offset(0f, 1f), blurRadius = 3f)
                     ),
                     color = Color.White,
                     maxLines = 1,
@@ -588,7 +733,7 @@ fun SongRow(
                 Text(
                     text = "${song.artist} • ${formatDuration(song.durationMs)}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFD9F7FA),
+                    color = SteelSilver,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -600,33 +745,40 @@ fun SongRow(
         } else {
             val heartScale by animateFloatAsState(
                 targetValue = if (song.liked) 1.15f else 1f,
-                animationSpec = spring(dampingRatio = 0.4f, stiffness = 500f),
+                animationSpec = spring(dampingRatio = 0.42f, stiffness = 480f),
                 label = "row_heart",
             )
-            IconButton(
+            AnimatedGlowIconButton(
                 onClick = onToggleLike,
+                active = song.liked,
                 modifier = Modifier.testTag("like_song_${song.id}"),
             ) {
                 Icon(
                     imageVector = if (song.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = if (song.liked) "Quitar de favoritos ${song.title}" else "Agregar a favoritos ${song.title}",
-                    tint = if (song.liked) Color.White else Color(0xCCD5F3F7),
+                    tint = if (song.liked) AquaCyanSoft else SteelSilver.copy(alpha = 0.85f),
                     modifier = Modifier.size(21.dp).scale(heartScale),
                 )
             }
             Box {
-                IconButton(onClick = { menuExpanded = true }) {
+                AnimatedGlowIconButton(
+                    onClick = { menuExpanded = true },
+                    active = menuExpanded,
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
                         contentDescription = "Más opciones para ${song.title}",
-                        tint = Color(0xFFD5F3F7),
+                        tint = if (menuExpanded) AquaCyanSoft else SteelSilver,
                         modifier = Modifier.size(20.dp),
                     )
                 }
+                val menuBorder = rememberLiquidGlassBorderBrush(durationMs = 7000, alphaScale = 1f)
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    modifier = Modifier.background(Color(0xF008414E)),
+                    modifier = Modifier
+                        .background(FrostedGlassMenu)
+                        .border(1.1.dp, menuBorder, RoundedCornerShape(14.dp)),
                 ) {
                     DropdownMenuItem(
                         text = { Text("Reproducir ahora", color = Color.White) },
@@ -719,32 +871,24 @@ fun EmptyStateCard(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
+    val cardBorder = rememberLiquidGlassBorderBrush(durationMs = 9000, alphaScale = 0.9f)
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = FrostedGlass,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, FrostedBorder.copy(alpha = 0.6f), RoundedCornerShape(24.dp)),
+            .border(1.1.dp, cardBorder, RoundedCornerShape(24.dp)),
     ) {
         Column(
             modifier = Modifier.padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x36FFFFFF))
-                    .border(1.dp, FrostedBorder, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
+            AnimatedGlowIconBadge(
+                icon = icon,
+                sizeDp = 62.dp,
+                iconSizeDp = 30.dp,
+                tint = Color.White,
+            )
             Spacer(Modifier.height(14.dp))
             GlowingOutlinedText(
                 text = title,
@@ -759,15 +903,15 @@ fun EmptyStateCard(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFD9F7FA),
+                color = SteelSilver,
             )
             if (actionLabel != null && onAction != null) {
                 Spacer(Modifier.height(16.dp))
                 Button(
                     onClick = onAction,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xCCFFFFFF),
-                        contentColor = AquaAbyss,
+                        containerColor = Color.White,
+                        contentColor = MidnightLyricsBase,
                     ),
                 ) {
                     Text(actionLabel)

@@ -68,6 +68,7 @@ import com.kalin.music.ui.components.AudioFormatBadge
 import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.SectionHeader
 import com.kalin.music.ui.components.SongRow
+import com.kalin.music.ui.components.rememberLiquidGlassBorderBrush
 import com.kalin.music.ui.theme.AquaAbyss
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedBorder
@@ -175,6 +176,7 @@ fun HomeScreen(
                 animationSpec = spring(dampingRatio = 0.6f, stiffness = 480f),
                 label = "hero_scale",
             )
+            val heroBorderBrush = rememberLiquidGlassBorderBrush(durationMs = 8000, alphaScale = 1.05f)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -184,7 +186,7 @@ fun HomeScreen(
                     .clip(RoundedCornerShape(26.dp))
                     .border(
                         1.4.dp,
-                        Brush.linearGradient(listOf(Color.White.copy(alpha = 0.65f), NeonAqua, FrostedBorder)),
+                        heroBorderBrush,
                         RoundedCornerShape(26.dp),
                     )
                     .clickable(interactionSource = heroInteraction, indication = null) {
@@ -205,9 +207,9 @@ fun HomeScreen(
                         .background(
                             Brush.horizontalGradient(
                                 listOf(
-                                    Color(0xDA043A47),
-                                    Color(0x9E0D7C8C),
-                                    Color(0x4D13B8C4),
+                                    Color(0xE0000519),
+                                    Color(0xA6000C3B),
+                                    Color(0x52B000D8),
                                 )
                             )
                         )
@@ -301,7 +303,7 @@ fun HomeScreen(
                             Text(
                                 text = "Cargando éxitos desde YouTube Music...",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFFD9F7FA),
+                                color = Color(0xFFD4E2EE),
                             )
                         }
                     }
@@ -385,7 +387,7 @@ fun HomeScreen(
                                     Text(
                                         text = song.artist,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = Color(0xFFD9F7FA),
+                                        color = Color(0xFFD4E2EE),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -522,7 +524,7 @@ fun HomeScreen(
                                 Text(
                                     text = "${pw.songs.size} pistas",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFFD9F7FA),
+                                    color = Color(0xFFD4E2EE),
                                 )
                             }
                         }
@@ -544,7 +546,7 @@ fun HomeScreen(
                             "Todavía no hay archivos importados. Ve a Biblioteca y toca Escanear dispositivo."
                         } else "No hay pistas que coincidan con \"$selectedMood\".",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFFD9F7FA),
+                        color = Color(0xFFD4E2EE),
                         modifier = Modifier.padding(vertical = 12.dp),
                     )
                 }
@@ -603,7 +605,7 @@ fun HomeScreen(
                                 Text(
                                     text = song.artist,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFFD9F7FA),
+                                    color = Color(0xFFD4E2EE),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )

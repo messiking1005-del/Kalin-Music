@@ -74,6 +74,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
@@ -101,20 +102,33 @@ import com.kalin.music.data.db.SongEntity
 import com.kalin.music.data.db.ThemeMode
 import com.kalin.music.data.lyrics.LrclibClient
 import com.kalin.music.playback.PlaybackUiState
-import com.kalin.music.ui.components.AnimatedAquaBackground
 import com.kalin.music.ui.components.AnimatedGlassCircleButton
+import com.kalin.music.ui.components.AnimatedGlowIconButton
 import com.kalin.music.ui.components.ArtworkImage
 import com.kalin.music.ui.components.GlowingOutlinedText
+import com.kalin.music.ui.components.LiquidGlassBackground
+import com.kalin.music.ui.components.LiquidGlassMode
 import com.kalin.music.ui.components.formatDuration
-import com.kalin.music.ui.theme.AquaBrightGlow
+import com.kalin.music.ui.components.rememberAmbientPulse
+import com.kalin.music.ui.components.rememberLiquidGlassBorderBrush
+import com.kalin.music.ui.components.rememberNeonRingAngle
+import com.kalin.music.ui.components.rememberReducedMotionEnabled
+import com.kalin.music.ui.theme.AquaCyan
+import com.kalin.music.ui.theme.AquaCyanSoft
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedBorder
 import com.kalin.music.ui.theme.FrostedGlassPill
+import com.kalin.music.ui.theme.LiquidGlassBorderBrush
+import com.kalin.music.ui.theme.MidnightBlue
+import com.kalin.music.ui.theme.MidnightLyricsBase
 import com.kalin.music.ui.theme.NeonAqua
 import com.kalin.music.ui.theme.NeonPurple
 import com.kalin.music.ui.theme.NeonPurpleGlow
 import com.kalin.music.ui.theme.NeonRingCyan
+import com.kalin.music.ui.theme.NovaViolet
+import com.kalin.music.ui.theme.NovaVioletSoft
 import com.kalin.music.ui.theme.PlayerCoreNavy
+import com.kalin.music.ui.theme.SteelSilver
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -155,31 +169,53 @@ fun NowPlayingScreen(
     var isDraggingWave by remember { mutableStateOf(false) }
     var waveDragFraction by remember { mutableFloatStateOf(0f) }
 
-    val infinite = rememberInfiniteTransition(label = "player_anim")
-    val spinDeg by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Restart),
-        label = "spin",
+    val reduceMotion = rememberReducedMotionEnabled()
+    val lyricsDarkAlpha by animateFloatAsState(
+        targetValue = if (panelMode == PlayerPanelMode.LYRICS) 1f else 0f,
+        animationSpec = tween(durationMillis = if (reduceMotion) 120 else 650, easing = FastOutSlowInEasing),
+        label = "lyrics_midnight_fade",
     )
-    val ringRotation by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(4600, easing = LinearEasing), RepeatMode.Restart),
-        label = "ring_spin",
-    )
-    val haloPulse by infinite.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.09f,
-        animationSpec = infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "halo_pulse",
-    )
-    val wavePhase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1700, easing = LinearEasing), RepeatMode.Restart),
-        label = "wave_phase",
-    )
+
+    val spinDeg: Float
+    val ringRotation: Float
+    val haloPulse: Float
+    val wavePhase: Float
+    if (reduceMotion) {
+        spinDeg = 0f
+        ringRotation = 0f
+        haloPulse = 1f
+        wavePhase = 0f
+    } else {
+        val infinite = rememberInfiniteTransition(label = "player_anim")
+        val spin by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(24000, easing = LinearEasing), RepeatMode.Restart),
+            label = "spin",
+        )
+        val ring by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart),
+            label = "ring_spin",
+        )
+        val halo by infinite.animateFloat(
+            initialValue = 0.94f,
+            targetValue = 1.05f,
+            animationSpec = infiniteRepeatable(tween(4200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "halo_pulse",
+        )
+        val wave by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
+            label = "wave_phase",
+        )
+        spinDeg = spin
+        ringRotation = ring
+        haloPulse = halo
+        wavePhase = wave
+    }
 
     val durationMs = playback.durationMs.coerceAtLeast(1L)
     val activeFraction = if (isDraggingWave) waveDragFraction
@@ -194,8 +230,18 @@ fun NowPlayingScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Mismo fondo turquesa animado que todas las demás pantallas
-        AnimatedAquaBackground(themeMode = themeMode)
+        // Fondo Liquid Glass AQUA NOVA – MIDNIGHT con transición fluida hacia Modo Midnight en Letras
+        LiquidGlassBackground(
+            themeMode = themeMode,
+            mode = LiquidGlassMode.AMBIENT,
+        )
+        if (lyricsDarkAlpha > 0.01f) {
+            LiquidGlassBackground(
+                themeMode = themeMode,
+                mode = LiquidGlassMode.MIDNIGHT_LYRICS,
+                modifier = Modifier.alpha(lyricsDarkAlpha),
+            )
+        }
 
         Column(
             modifier = Modifier
@@ -240,6 +286,7 @@ fun NowPlayingScreen(
                         },
                         sizeDp = 40.dp,
                         iconSizeDp = 19.dp,
+                        active = playback.speed != 1f,
                         tint = if (playback.speed != 1f) NeonAqua else Color.White,
                     )
                     AnimatedGlassCircleButton(
@@ -256,6 +303,7 @@ fun NowPlayingScreen(
                         onClick = onOpenSleepTimer,
                         sizeDp = 40.dp,
                         iconSizeDp = 19.dp,
+                        active = playback.sleepTimerMinutesRemaining > 0,
                         tint = if (playback.sleepTimerMinutesRemaining > 0) NeonAqua else Color.White,
                         modifier = Modifier.testTag("player_sleep_timer_button"),
                     )
@@ -284,18 +332,18 @@ fun NowPlayingScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 val shape = if (vinylMode) CircleShape else RoundedCornerShape(26.dp)
-                                // Halo luminoso turquesa detrás de la portada (igual a la imagen)
+                                // Halo ambiental sutil AQUA NOVA detrás de la portada
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth(0.92f)
                                         .aspectRatio(1f)
-                                        .scale(if (playback.isPlaying) haloPulse else 0.94f + (haloPulse - 0.9f) * 0.45f)
+                                        .scale(if (playback.isPlaying) haloPulse else 0.96f)
                                         .clip(shape)
                                         .background(
                                             Brush.radialGradient(
                                                 colors = listOf(
-                                                    AquaBrightGlow.copy(alpha = 0.62f),
-                                                    ElectricCyan.copy(alpha = 0.25f),
+                                                    AquaCyan.copy(alpha = 0.24f),
+                                                    NovaViolet.copy(alpha = 0.14f),
                                                     Color.Transparent,
                                                 )
                                             )
@@ -306,15 +354,15 @@ fun NowPlayingScreen(
                                         .fillMaxWidth(0.89f)
                                         .aspectRatio(1f)
                                         .shadow(
-                                            elevation = 28.dp,
+                                            elevation = 24.dp,
                                             shape = shape,
-                                            ambientColor = AquaBrightGlow,
-                                            spotColor = AquaBrightGlow,
+                                            ambientColor = MidnightLyricsBase,
+                                            spotColor = AquaCyan.copy(alpha = 0.45f),
                                         )
                                         .clip(shape)
                                         .border(
-                                            width = if (vinylMode) 6.dp else 1.2.dp,
-                                            color = if (vinylMode) Color(0xBB031F26) else FrostedBorder.copy(alpha = 0.45f),
+                                            width = if (vinylMode) 5.dp else 1.0.dp,
+                                            color = if (vinylMode) MidnightLyricsBase.copy(alpha = 0.85f) else FrostedBorder.copy(alpha = 0.48f),
                                             shape = shape,
                                         )
                                         .clickable { vinylMode = !vinylMode },
@@ -398,16 +446,16 @@ fun NowPlayingScreen(
                             fontWeight = FontWeight.Bold,
                         ),
                         fillColor = Color.White,
-                        glowColor = Color(0x8804303B),
-                        strokeWidthDp = 1.9.dp,
-                        glowRadius = 6f,
+                        glowColor = MidnightLyricsBase,
+                        strokeWidthDp = 1.4.dp,
+                        glowRadius = 5f,
                         maxLines = 1,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = "${song.album} • ${song.genre}",
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                        color = Color(0xFFD9F7FA),
+                        color = SteelSilver,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -456,10 +504,11 @@ fun NowPlayingScreen(
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = Color.White,
                 )
+                val qualityBorder = rememberLiquidGlassBorderBrush(durationMs = 8000, alphaScale = 0.85f)
                 Surface(
                     shape = CircleShape,
-                    color = Color(0x3D043540),
-                    modifier = Modifier.border(0.9.dp, FrostedBorder.copy(alpha = 0.55f), CircleShape),
+                    color = Color(0x66000A30),
+                    modifier = Modifier.border(0.95.dp, qualityBorder, CircleShape),
                 ) {
                     Text(
                         text = if (playback.sleepTimerMinutesRemaining > 0) {
@@ -488,6 +537,8 @@ fun NowPlayingScreen(
                 GlowingOutlineSkipButton(
                     isNext = false,
                     contentDescription = "Pista anterior",
+                    ringRotation = ringRotation,
+                    pulse = haloPulse,
                     onClick = onPrevious,
                     modifier = Modifier.testTag("player_prev_button"),
                 )
@@ -504,6 +555,8 @@ fun NowPlayingScreen(
                 GlowingOutlineSkipButton(
                     isNext = true,
                     contentDescription = "Siguiente pista",
+                    ringRotation = ringRotation,
+                    pulse = haloPulse,
                     onClick = onNext,
                     modifier = Modifier.testTag("player_next_button"),
                 )
@@ -511,22 +564,23 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.height(20.dp))
 
-            // Barra inferior cápsula de vidrio esmerilado con los 5 iconos animados exactos
+            // Barra inferior cápsula de vidrio esmerilado con borde fluido animado
+            val pillBorderBrush = rememberLiquidGlassBorderBrush(durationMs = 7500, alphaScale = 1.05f)
             Surface(
                 shape = RoundedCornerShape(32.dp),
                 color = FrostedGlassPill,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(62.dp)
+                    .shadow(
+                        elevation = 14.dp,
+                        shape = RoundedCornerShape(32.dp),
+                        ambientColor = MidnightLyricsBase,
+                        spotColor = AquaCyan.copy(alpha = 0.4f),
+                    )
                     .border(
-                        1.1.dp,
-                        Brush.horizontalGradient(
-                            listOf(
-                                FrostedBorder.copy(alpha = 0.65f),
-                                Color.White.copy(alpha = 0.3f),
-                                FrostedBorder.copy(alpha = 0.65f),
-                            )
-                        ),
+                        1.15.dp,
+                        pillBorderBrush,
                         RoundedCornerShape(32.dp),
                     ),
             ) {
@@ -624,21 +678,60 @@ private fun LyricsBubbleGlassButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.85f else if (active) 1.08f else 1f,
+        targetValue = if (pressed) 0.84f else if (active) 1.09f else 1f,
         animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
         label = "lyrics_circle_scale",
     )
+    val ringDeg = rememberNeonRingAngle(durationMs = if (active) 5500 else 9800, label = "lyrics_bubble_ring")
+    val pulse = rememberAmbientPulse(minValue = 0.92f, maxValue = if (active) 1.12f else 1.05f, durationMs = 3400, label = "lyrics_bubble_pulse")
+
     Box(
         modifier = modifier
-            .size(52.dp)
+            .size(56.dp)
             .scale(scale)
-            .clip(CircleShape)
-            .background(if (active) Color(0x55FFFFFF) else Color(0x34FFFFFF))
-            .border(1.1.dp, if (active) Color.White else FrostedBorder, CircleShape)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        LyricsNoteGlyph(color = Color.White, modifier = Modifier.size(24.dp))
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        (if (active) AquaCyan else NovaViolet).copy(alpha = if (active) 0.40f else 0.22f),
+                        (if (active) NovaViolet else AquaCyan).copy(alpha = if (active) 0.20f else 0.10f),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = r * pulse,
+                ),
+                center = center,
+                radius = r * pulse,
+            )
+            drawCircle(
+                color = if (active) Color(0x66001A4A) else Color(0x5A000A30),
+                radius = r - 4.dp.toPx(),
+                center = center,
+            )
+            rotate(degrees = ringDeg, pivot = center) {
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        listOf(
+                            NovaVioletSoft.copy(alpha = if (active) 1f else 0.65f),
+                            AquaCyan.copy(alpha = if (active) 1f else 0.72f),
+                            NovaViolet.copy(alpha = if (active) 0.92f else 0.50f),
+                            AquaCyanSoft.copy(alpha = if (active) 1f else 0.65f),
+                            NovaVioletSoft.copy(alpha = if (active) 1f else 0.65f),
+                        ),
+                        center = center,
+                    ),
+                    radius = r - 4.dp.toPx(),
+                    center = center,
+                    style = Stroke(width = if (active) 2.2.dp.toPx() else 1.4.dp.toPx()),
+                )
+            }
+        }
+        LyricsNoteGlyph(color = if (active) AquaCyanSoft else Color.White, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -788,12 +881,12 @@ private fun NeonRingPlayPauseButton(
             val center = Offset(size.width / 2f, size.height / 2f)
             val haloScale = if (isPlaying) pulse else 0.94f + (pulse - 0.9f) * 0.55f
 
-            // Resplandor exterior púrpura-cian pulsante
+            // Resplandor exterior discreto Nova Violet + Aqua Cyan
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        NeonPurpleGlow.copy(alpha = 0.72f),
-                        NeonRingCyan.copy(alpha = 0.35f),
+                        NovaViolet.copy(alpha = 0.38f),
+                        AquaCyan.copy(alpha = 0.22f),
                         Color.Transparent,
                     ),
                     center = center,
@@ -803,29 +896,29 @@ private fun NeonRingPlayPauseButton(
                 radius = r * 1.02f * haloScale,
             )
 
-            // Núcleo circular azul oscuro metálico
+            // Núcleo circular Midnight oscuro
             drawCircle(
-                color = PlayerCoreNavy,
+                color = MidnightLyricsBase,
                 radius = r * 0.68f,
                 center = center,
             )
 
-            // Anillos concéntricos neón giratorios (siempre activos; más rápidos al reproducir)
+            // Anillos concéntricos Liquid Glass giratorios muy suaves
             rotate(degrees = if (isPlaying || isLoading) ringRotation else ringRotation * 0.35f, pivot = center) {
                 drawCircle(
                     brush = Brush.sweepGradient(
                         colorStops = arrayOf(
-                            0.0f to NeonPurpleGlow,
-                            0.28f to NeonPurple,
-                            0.52f to NeonRingCyan,
-                            0.76f to Color(0xFFE879F9),
-                            1.0f to NeonPurpleGlow,
+                            0.0f to NovaVioletSoft,
+                            0.28f to NovaViolet,
+                            0.52f to AquaCyan,
+                            0.76f to AquaCyanSoft,
+                            1.0f to NovaVioletSoft,
                         ),
                         center = center,
                     ),
                     radius = r * 0.72f,
                     center = center,
-                    style = Stroke(width = 4.2.dp.toPx()),
+                    style = Stroke(width = 3.6.dp.toPx()),
                 )
                 drawArc(
                     color = NeonRingCyan.copy(alpha = 0.9f),
@@ -899,25 +992,63 @@ private fun NeonRingPlayPauseButton(
 private fun GlowingOutlineSkipButton(
     isNext: Boolean,
     contentDescription: String,
+    ringRotation: Float,
+    pulse: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.84f else 1f,
+        targetValue = if (pressed) 0.82f else 1f,
         animationSpec = spring(dampingRatio = 0.42f, stiffness = 500f),
         label = "skip_scale",
     )
 
     Box(
         modifier = modifier
-            .size(58.dp)
+            .size(66.dp)
             .scale(scale)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(36.dp)) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            // Halo radial coordinado con el botón Play
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        AquaCyan.copy(alpha = 0.28f),
+                        NovaViolet.copy(alpha = 0.14f),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = r * (0.94f + (pulse - 0.9f) * 0.55f),
+                ),
+                center = center,
+                radius = r * (0.94f + (pulse - 0.9f) * 0.55f),
+            )
+            // Anillo exterior giratorio sutil Nova Violet ↔ Aqua Cyan
+            rotate(degrees = (if (isNext) ringRotation else -ringRotation) * 0.72f, pivot = center) {
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        listOf(
+                            AquaCyan.copy(alpha = 0.75f),
+                            NovaVioletSoft.copy(alpha = 0.55f),
+                            Color.Transparent,
+                            AquaCyanSoft.copy(alpha = 0.72f),
+                            AquaCyan.copy(alpha = 0.75f),
+                        ),
+                        center = center,
+                    ),
+                    radius = r * 0.76f,
+                    center = center,
+                    style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+        }
+        Canvas(modifier = Modifier.size(32.dp)) {
             val w = size.width
             val h = size.height
             val glowStroke = Stroke(width = 5.5.dp.toPx(), join = StrokeJoin.Round, cap = StrokeCap.Round)
@@ -939,8 +1070,8 @@ private fun GlowingOutlineSkipButton(
             val barX = if (isNext) w * 0.84f else w * 0.16f
 
             // Resplandor cian suave
-            drawPath(tri, color = ElectricCyan.copy(alpha = 0.5f), style = glowStroke)
-            drawLine(ElectricCyan.copy(alpha = 0.5f), Offset(barX, h * 0.18f), Offset(barX, h * 0.82f), strokeWidth = 5.5.dp.toPx(), cap = StrokeCap.Round)
+            drawPath(tri, color = ElectricCyan.copy(alpha = 0.55f), style = glowStroke)
+            drawLine(ElectricCyan.copy(alpha = 0.55f), Offset(barX, h * 0.18f), Offset(barX, h * 0.82f), strokeWidth = 5.5.dp.toPx(), cap = StrokeCap.Round)
             // Trazo principal luminoso
             drawPath(tri, color = Color(0xFFD8FFFF), style = mainStroke)
             drawLine(Color(0xFFD8FFFF), Offset(barX, h * 0.18f), Offset(barX, h * 0.82f), strokeWidth = 2.3.dp.toPx(), cap = StrokeCap.Round)
@@ -961,12 +1092,14 @@ private fun AnimatedPillIconButton(
     val scale by animateFloatAsState(
         targetValue = when {
             pressed -> 0.78f
-            active -> 1.14f
+            active -> 1.12f
             else -> 1f
         },
         animationSpec = spring(dampingRatio = 0.42f, stiffness = 520f),
         label = "pill_icon_scale",
     )
+    val ringDeg = rememberNeonRingAngle(durationMs = if (active) 5500 else 11000, label = "pill_icon_ring")
+    val pulse = rememberAmbientPulse(minValue = 0.92f, maxValue = 1.08f, durationMs = if (active) 2400 else 4400, label = "pill_icon_pulse")
 
     Box(
         modifier = modifier
@@ -976,7 +1109,43 @@ private fun AnimatedPillIconButton(
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        content(if (active) NeonAqua else Color.White.copy(alpha = 0.9f))
+        Canvas(modifier = Modifier.size(42.dp)) {
+            val r = size.minDimension / 2f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            if (active) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            AquaCyan.copy(alpha = 0.30f),
+                            NovaViolet.copy(alpha = 0.16f),
+                            Color.Transparent,
+                        ),
+                        center = center,
+                        radius = r * pulse,
+                    ),
+                    center = center,
+                    radius = r * pulse,
+                )
+            }
+            rotate(degrees = ringDeg, pivot = center) {
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        listOf(
+                            NovaVioletSoft.copy(alpha = if (active) 0.92f else 0.34f),
+                            AquaCyan.copy(alpha = if (active) 0.96f else 0.38f),
+                            Color.Transparent,
+                            AquaCyanSoft.copy(alpha = if (active) 0.85f else 0.28f),
+                            NovaVioletSoft.copy(alpha = if (active) 0.92f else 0.34f),
+                        ),
+                        center = center,
+                    ),
+                    radius = r - 2.dp.toPx(),
+                    center = center,
+                    style = Stroke(width = if (active) 1.8.dp.toPx() else 1.0.dp.toPx()),
+                )
+            }
+        }
+        content(if (active) NeonAqua else Color.White.copy(alpha = 0.92f))
     }
 }
 
@@ -1014,31 +1183,31 @@ private fun LyricsPanel(
             Text(
                 text = lyrics?.source ?: "Sin letras todavía",
                 style = MaterialTheme.typography.labelMedium,
-                color = Color(0xFFD9F7FA),
+                color = SteelSilver,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(
                     selected = false,
                     onClick = { onAdjustOffset(-250) },
-                    label = { Text("-0.25s", style = MaterialTheme.typography.labelSmall, color = Color.White) },
-                    colors = FilterChipDefaults.filterChipColors(containerColor = Color(0x36FFFFFF)),
+                    label = { Text("-0.25s", style = MaterialTheme.typography.labelSmall, color = SteelSilver) },
+                    colors = FilterChipDefaults.filterChipColors(containerColor = Color(0x66000C3B)),
                 )
                 Text(
                     text = String.format(Locale.US, "%+.2fs", song.lyricsOffsetMs / 1000f),
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
+                    color = AquaCyanSoft,
                 )
                 FilterChip(
                     selected = false,
                     onClick = { onAdjustOffset(250) },
-                    label = { Text("+0.25s", style = MaterialTheme.typography.labelSmall, color = Color.White) },
-                    colors = FilterChipDefaults.filterChipColors(containerColor = Color(0x36FFFFFF)),
+                    label = { Text("+0.25s", style = MaterialTheme.typography.labelSmall, color = SteelSilver) },
+                    colors = FilterChipDefaults.filterChipColors(containerColor = Color(0x66000C3B)),
                 )
-                IconButton(onClick = onFetchOnline, enabled = !isFetching) {
+                AnimatedGlowIconButton(onClick = onFetchOnline, enabled = !isFetching, active = isFetching) {
                     if (isFetching) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = AquaCyan)
                     } else {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Buscar letras en LRCLib", tint = Color.White)
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Buscar letras en LRCLib", tint = AquaCyanSoft)
                     }
                 }
             }
@@ -1050,12 +1219,12 @@ private fun LyricsPanel(
                     Text(
                         text = "No hay letras sincronizadas guardadas para esta canción.",
                         style = MaterialTheme.typography.bodyLarge,
-                        color = Color(0xFFD9F7FA),
+                        color = SteelSilver,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(12.dp))
                     TextButton(onClick = onFetchOnline) {
-                        Text("Buscar en LRCLib", color = Color.White)
+                        Text("Buscar en LRCLib", color = AquaCyan)
                     }
                 }
             }
@@ -1063,29 +1232,31 @@ private fun LyricsPanel(
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(vertical = 36.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 itemsIndexed(lines) { idx, line ->
                     val isActive = idx == activeIdx
                     if (isActive) {
+                        // Línea activa en Aqua Cyan (#00C9C9) con brillo muy discreto sobre fondo #000519
                         GlowingOutlinedText(
                             text = line.text,
                             style = MaterialTheme.typography.headlineMedium.copy(
                                 fontSize = fontSizeSp.sp,
-                                lineHeight = (fontSizeSp + 8f).sp,
+                                lineHeight = (fontSizeSp + 9f).sp,
                                 fontWeight = FontWeight.Bold,
                             ),
-                            fillColor = Color.White,
-                            glowColor = NeonAqua,
-                            strokeWidthDp = 1.6.dp,
-                            glowRadius = 12f,
+                            fillColor = AquaCyan,
+                            glowColor = AquaCyan,
+                            strokeColor = MidnightLyricsBase.copy(alpha = 0.65f),
+                            strokeWidthDp = 0.9.dp,
+                            glowRadius = 9f,
                             maxLines = 4,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable { onSeek(line.timestampMs) }
-                                .padding(vertical = 4.dp, horizontal = 4.dp),
+                                .padding(vertical = 4.dp, horizontal = 6.dp),
                         )
                     } else {
                         Text(
@@ -1095,12 +1266,12 @@ private fun LyricsPanel(
                                 lineHeight = (fontSizeSp + 8f).sp,
                                 fontWeight = FontWeight.Medium,
                             ),
-                            color = Color.White.copy(alpha = 0.48f),
+                            color = SteelSilver.copy(alpha = 0.60f),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable { onSeek(line.timestampMs) }
-                                .padding(vertical = 4.dp, horizontal = 4.dp),
+                                .padding(vertical = 4.dp, horizontal = 6.dp),
                         )
                     }
                 }
@@ -1117,12 +1288,13 @@ private fun QueuePanel(
     onMove: (Int, Int) -> Unit,
     onRemove: (Int) -> Unit,
 ) {
+    val queueBorder = rememberLiquidGlassBorderBrush(durationMs = 8200, alphaScale = 1.0f)
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = Color(0x47053540),
+        color = Color(0x78000A30),
         modifier = Modifier
             .fillMaxSize()
-            .border(1.dp, FrostedBorder.copy(alpha = 0.45f), RoundedCornerShape(24.dp)),
+            .border(1.15.dp, queueBorder, RoundedCornerShape(24.dp)),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
@@ -1163,23 +1335,23 @@ private fun QueuePanel(
                             Text(
                                 text = item.artist,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFFD9F7FA),
+                                color = Color(0xFFD4E2EE),
                                 maxLines = 1,
                             )
                         }
                         if (idx > 0) {
-                            IconButton(onClick = { onMove(idx, idx - 1) }) {
+                            AnimatedGlowIconButton(onClick = { onMove(idx, idx - 1) }) {
                                 Icon(Icons.Rounded.ArrowUpward, contentDescription = "Subir", tint = Color.White, modifier = Modifier.size(18.dp))
                             }
                         }
                         if (idx < queue.lastIndex) {
-                            IconButton(onClick = { onMove(idx, idx + 1) }) {
+                            AnimatedGlowIconButton(onClick = { onMove(idx, idx + 1) }) {
                                 Icon(Icons.Rounded.ArrowDownward, contentDescription = "Bajar", tint = Color.White, modifier = Modifier.size(18.dp))
                             }
                         }
                         if (queue.size > 1) {
-                            IconButton(onClick = { onRemove(idx) }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Quitar de la cola", tint = Color(0xFFD9F7FA), modifier = Modifier.size(18.dp))
+                            AnimatedGlowIconButton(onClick = { onRemove(idx) }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Quitar de la cola", tint = Color(0xFFD4E2EE), modifier = Modifier.size(18.dp))
                             }
                         }
                     }

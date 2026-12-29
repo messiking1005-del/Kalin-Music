@@ -56,11 +56,13 @@ import com.kalin.music.data.db.PlaylistWithSongs
 import com.kalin.music.data.db.SearchHistoryEntity
 import com.kalin.music.data.db.SongEntity
 import com.kalin.music.playback.PlaybackUiState
+import com.kalin.music.ui.components.AnimatedGlowIconButton
 import com.kalin.music.ui.components.ArtworkImage
 import com.kalin.music.ui.components.EmptyStateCard
 import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.SectionHeader
 import com.kalin.music.ui.components.SongRow
+import com.kalin.music.ui.components.rememberLiquidGlassBorderBrush
 import com.kalin.music.ui.theme.AquaAbyss
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedBorder
@@ -110,12 +112,12 @@ fun SearchScreen(
     }
 
     val moods = listOf(
-        Triple("Electrónica", "Electronic", listOf(Color(0x6615E2DF), Color(0x55084D5B))),
-        Triple("Hip-Hop / Rap", "Hip-Hop/Rap", listOf(Color(0x667C3AED), Color(0x550B4E5C))),
-        Triple("Ambient", "Ambient", listOf(Color(0x660EA5E9), Color(0x55073E4B))),
-        Triple("Lo-Fi", "Lo-Fi", listOf(Color(0x6622D3EE), Color(0x550A5463))),
-        Triple("Pop", "Pop", listOf(Color(0x6638BDF8), Color(0x55084857))),
-        Triple("Rock", "Rock", listOf(Color(0x668B5CF6), Color(0x55073B47))),
+        Triple("Electrónica", "Electronic", listOf(Color(0x5200C9C9), Color(0x66000C3B))),
+        Triple("Hip-Hop / Rap", "Hip-Hop/Rap", listOf(Color(0x52B000D8), Color(0x66000C3B))),
+        Triple("Ambient", "Ambient", listOf(Color(0x4A008E9B), Color(0x66000723))),
+        Triple("Lo-Fi", "Lo-Fi", listOf(Color(0x4500C9C9), Color(0x5C3E0054))),
+        Triple("Pop", "Pop", listOf(Color(0x4DB000D8), Color(0x52004F5C))),
+        Triple("Rock", "Rock", listOf(Color(0x5C6E0090), Color(0x70000C3B))),
     )
 
     LazyColumn(
@@ -144,7 +146,7 @@ fun SearchScreen(
                 Text(
                     text = if (onlineMode) "YouTube Music gratis (sin iniciar sesión)" else "Canciones, álbumes y playlists locales",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFD9F7FA),
+                    color = Color(0xFFD4E2EE),
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(
@@ -163,7 +165,7 @@ fun SearchScreen(
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White) },
                         trailingIcon = {
                             if (query.isNotEmpty()) {
-                                IconButton(onClick = { onQueryChange("") }) {
+                                AnimatedGlowIconButton(onClick = { onQueryChange("") }) {
                                     Icon(Icons.Rounded.Close, contentDescription = "Limpiar búsqueda", tint = Color.White)
                                 }
                             }
@@ -173,9 +175,9 @@ fun SearchScreen(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { onSubmitQuery(query) }),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color(0x45063D4A),
-                            unfocusedContainerColor = Color(0x36063D4A),
-                            focusedBorderColor = Color.White,
+                            focusedContainerColor = Color(0x66000C3B),
+                            unfocusedContainerColor = Color(0x4D000A30),
+                            focusedBorderColor = Color(0xFF00C9C9),
                             unfocusedBorderColor = FrostedBorder,
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
@@ -268,7 +270,7 @@ fun SearchScreen(
                         Icon(
                             imageVector = Icons.Rounded.History,
                             contentDescription = null,
-                            tint = Color(0xFFD9F7FA),
+                            tint = Color(0xFFD4E2EE),
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(12.dp))
@@ -278,11 +280,11 @@ fun SearchScreen(
                             color = Color.White,
                             modifier = Modifier.weight(1f),
                         )
-                        IconButton(onClick = { onDeleteHistoryItem(entry.query) }) {
+                        AnimatedGlowIconButton(onClick = { onDeleteHistoryItem(entry.query) }) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Quitar ${entry.query}",
-                                tint = Color(0xFFD9F7FA),
+                                tint = Color(0xFFD4E2EE),
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -299,13 +301,14 @@ fun SearchScreen(
                     moods.chunked(2).forEach { pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             pair.forEach { (label, searchTerm, colors) ->
+                                val genreBorder = rememberLiquidGlassBorderBrush(durationMs = 9200, alphaScale = 0.78f)
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(88.dp)
                                         .clip(RoundedCornerShape(20.dp))
                                         .background(Brush.linearGradient(colors))
-                                        .border(1.dp, FrostedBorder.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                                        .border(1.0.dp, genreBorder, RoundedCornerShape(20.dp))
                                         .clickable { onSubmitQuery(searchTerm) }
                                         .padding(14.dp),
                                 ) {
@@ -366,7 +369,7 @@ fun SearchScreen(
                                 Text(
                                     text = "Buscando \"$q\" en YouTube Music...",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFFD9F7FA),
+                                    color = Color(0xFFD4E2EE),
                                 )
                             }
                         }
@@ -391,7 +394,7 @@ fun SearchScreen(
                                 Text(
                                     text = onlineSearchError,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFFD9F7FA),
+                                    color = Color(0xFFD4E2EE),
                                 )
                                 Button(
                                     onClick = { onSearchOnline(q) },
@@ -478,7 +481,7 @@ fun SearchScreen(
                                 Text(
                                     "${pw.songs.size} pista(s)",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFFD9F7FA),
+                                    color = Color(0xFFD4E2EE),
                                 )
                             }
                         }

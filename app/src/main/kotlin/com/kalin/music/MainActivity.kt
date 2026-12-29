@@ -23,16 +23,21 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -60,6 +65,7 @@ import com.kalin.music.ui.components.LocalTextOutlineEnabled
 import com.kalin.music.ui.components.PlaylistEditorDialog
 import com.kalin.music.ui.components.SleepTimerDialog
 import com.kalin.music.ui.components.TopTab
+import com.kalin.music.ui.components.rememberLiquidGlassBorderBrush
 import com.kalin.music.ui.screens.EqualizerScreen
 import com.kalin.music.ui.screens.HomeScreen
 import com.kalin.music.ui.screens.LibraryScreen
@@ -67,7 +73,9 @@ import com.kalin.music.ui.screens.NowPlayingScreen
 import com.kalin.music.ui.screens.PlaylistDetailScreen
 import com.kalin.music.ui.screens.SearchScreen
 import com.kalin.music.ui.screens.SettingsScreen
+import com.kalin.music.ui.theme.AquaCyanSoft
 import com.kalin.music.ui.theme.ElectricCyan
+import com.kalin.music.ui.theme.FrostedGlassMenu
 import com.kalin.music.ui.theme.KalinMusicTheme
 
 class MainActivity : ComponentActivity() {
@@ -171,10 +179,24 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                 Scaffold(
                     containerColor = Color.Transparent,
                     snackbarHost = {
+                        val snackBorder = rememberLiquidGlassBorderBrush(durationMs = 7400, alphaScale = 1.0f)
                         SnackbarHost(
                             hostState = snackbarHostState,
                             modifier = Modifier.padding(bottom = if (showPlayerSheet) 16.dp else 156.dp),
-                        )
+                        ) { data ->
+                            Snackbar(
+                                shape = RoundedCornerShape(18.dp),
+                                containerColor = FrostedGlassMenu,
+                                contentColor = Color.White,
+                                actionContentColor = AquaCyanSoft,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .border(1.1.dp, snackBorder, RoundedCornerShape(18.dp)),
+                            ) {
+                                Text(data.visuals.message, color = Color.White)
+                            }
+                        }
                     },
                 ) { _ ->
                     Box(modifier = Modifier.fillMaxSize()) {

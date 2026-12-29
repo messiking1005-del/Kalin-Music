@@ -54,8 +54,10 @@ import coil3.compose.AsyncImage
 import com.kalin.music.R
 import com.kalin.music.data.db.ThemeMode
 import com.kalin.music.data.prefs.UserSettings
+import com.kalin.music.ui.components.AnimatedGlowIconBadge
 import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.formatBytes
+import com.kalin.music.ui.components.rememberLiquidGlassBorderBrush
 import com.kalin.music.ui.theme.AquaAbyss
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedBorder
@@ -121,7 +123,7 @@ fun SettingsScreen(
                 Text(
                     text = "Personalización completa sin login • brillo, audio, letras y exportación",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFD9F7FA),
+                    color = Color(0xFFD4E2EE),
                 )
             }
         }
@@ -132,8 +134,8 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeMode.entries.forEach { mode ->
                         val label = when (mode) {
-                            ThemeMode.OBSIDIAN -> "Turquesa"
-                            ThemeMode.PURE_BLACK -> "Profundo"
+                            ThemeMode.OBSIDIAN -> "Aqua Nova"
+                            ThemeMode.PURE_BLACK -> "Midnight"
                             ThemeMode.SYSTEM -> "Sistema"
                         }
                         val selected = settings.themeMode == mode
@@ -216,7 +218,7 @@ fun SettingsScreen(
                     Text(
                         text = "Suaviza el volumen al iniciar y terminar cada pista",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFFD9F7FA),
+                        color = Color(0xFFD4E2EE),
                     )
                     Slider(
                         value = settings.crossfadeSeconds.toFloat(),
@@ -279,7 +281,7 @@ fun SettingsScreen(
                         Text(
                             "Bandas EQ, refuerzo de bajos, volumen, reverberación, velocidad y tono",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFFD9F7FA),
+                            color = Color(0xFFD4E2EE),
                         )
                     }
                     Text("Abrir", style = MaterialTheme.typography.labelLarge, color = NeonAqua)
@@ -414,7 +416,7 @@ fun SettingsScreen(
                 Text(
                     text = stringResource(R.string.credits_upstream_body),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFFD9F7FA),
+                    color = Color(0xFFD4E2EE),
                 )
             }
         }
@@ -427,20 +429,26 @@ private fun SettingsCard(
     icon: ImageVector,
     content: @Composable () -> Unit,
 ) {
+    val cardBorder = rememberLiquidGlassBorderBrush(durationMs = 9200, alphaScale = 0.85f)
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = FrostedGlass,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .border(1.dp, FrostedBorder.copy(alpha = 0.55f), RoundedCornerShape(24.dp)),
+            .border(1.05.dp, cardBorder, RoundedCornerShape(24.dp)),
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(icon, contentDescription = null, tint = Color.White)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AnimatedGlowIconBadge(
+                    icon = icon,
+                    sizeDp = 36.dp,
+                    iconSizeDp = 18.dp,
+                    tint = Color.White,
+                )
                 GlowingOutlinedText(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
@@ -471,7 +479,7 @@ private fun SettingsToggleRow(
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFD9F7FA))
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFD4E2EE))
         }
         Switch(
             checked = checked,
@@ -479,8 +487,8 @@ private fun SettingsToggleRow(
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = NeonPurple,
-                uncheckedThumbColor = Color(0xFFD5F3F7),
-                uncheckedTrackColor = Color(0x45043540),
+                uncheckedThumbColor = Color(0xFFD4E2EE),
+                uncheckedTrackColor = Color(0x66000C3B),
                 uncheckedBorderColor = FrostedBorder.copy(alpha = 0.5f),
             ),
         )

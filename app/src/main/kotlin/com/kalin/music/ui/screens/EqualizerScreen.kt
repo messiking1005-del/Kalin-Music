@@ -46,9 +46,11 @@ import androidx.compose.ui.unit.dp
 import com.kalin.music.data.db.EqPresetEntity
 import com.kalin.music.playback.AudioFxState
 import com.kalin.music.ui.components.AnimatedGlassCircleButton
+import com.kalin.music.ui.components.AnimatedGlowIconButton
 import com.kalin.music.ui.components.AudioFormatBadge
 import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.SaveEqPresetDialog
+import com.kalin.music.ui.components.rememberLiquidGlassBorderBrush
 import com.kalin.music.ui.theme.AquaAbyss
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedBorder
@@ -85,6 +87,7 @@ fun EqualizerScreen(
         activeTrackColor = NeonAqua,
         inactiveTrackColor = Color.White.copy(alpha = 0.25f),
     )
+    val eqCardBorder = rememberLiquidGlassBorderBrush(durationMs = 8800, alphaScale = 0.85f)
 
     if (showSaveDialog) {
         SaveEqPresetDialog(
@@ -151,8 +154,8 @@ fun EqualizerScreen(
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
                             checkedTrackColor = NeonPurple,
-                            uncheckedThumbColor = Color(0xFFD5F3F7),
-                            uncheckedTrackColor = Color(0x45043540),
+                            uncheckedThumbColor = Color(0xFFD4E2EE),
+                            uncheckedTrackColor = Color(0x66000C3B),
                             uncheckedBorderColor = FrostedBorder.copy(alpha = 0.5f),
                         ),
                         modifier = Modifier.testTag("eq_master_switch"),
@@ -185,7 +188,7 @@ fun EqualizerScreen(
                             label = { Text(preset.name) },
                             trailingIcon = if (!preset.isBuiltIn) {
                                 {
-                                    IconButton(onClick = { onDeletePreset(preset.id) }) {
+                                    AnimatedGlowIconButton(onClick = { onDeletePreset(preset.id) }) {
                                         Icon(
                                             Icons.Rounded.Close,
                                             contentDescription = "Eliminar preajuste ${preset.name}",
@@ -220,7 +223,7 @@ fun EqualizerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .border(1.dp, FrostedBorder.copy(alpha = 0.55f), RoundedCornerShape(24.dp)),
+                    .border(1.05.dp, eqCardBorder, RoundedCornerShape(24.dp)),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -268,7 +271,7 @@ fun EqualizerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .border(1.dp, FrostedBorder.copy(alpha = 0.55f), RoundedCornerShape(24.dp)),
+                    .border(1.05.dp, eqCardBorder, RoundedCornerShape(24.dp)),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -317,7 +320,7 @@ fun EqualizerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .border(1.dp, FrostedBorder.copy(alpha = 0.55f), RoundedCornerShape(24.dp)),
+                    .border(1.05.dp, eqCardBorder, RoundedCornerShape(24.dp)),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -359,7 +362,7 @@ fun EqualizerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .border(1.dp, FrostedBorder.copy(alpha = 0.55f), RoundedCornerShape(24.dp)),
+                    .border(1.05.dp, eqCardBorder, RoundedCornerShape(24.dp)),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),

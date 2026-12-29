@@ -78,13 +78,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kalin.music.playback.PlaybackUiState
-import com.kalin.music.ui.theme.ElectricCyan
+import com.kalin.music.ui.theme.AquaCyan
+import com.kalin.music.ui.theme.AquaCyanSoft
 import com.kalin.music.ui.theme.FrostedBorder
 import com.kalin.music.ui.theme.FrostedGlassPill
-import com.kalin.music.ui.theme.NeonAqua
-import com.kalin.music.ui.theme.NeonPurple
-import com.kalin.music.ui.theme.NeonPurpleGlow
-import com.kalin.music.ui.theme.PlayerCoreNavy
+import com.kalin.music.ui.theme.LiquidGlassBorderBrush
+import com.kalin.music.ui.theme.MidnightLyricsBase
+import com.kalin.music.ui.theme.NovaViolet
+import com.kalin.music.ui.theme.NovaVioletSoft
+import com.kalin.music.ui.theme.SteelSilver
 
 enum class TopTab(
     val route: String,
@@ -125,22 +127,21 @@ fun FloatingMiniPlayer(
         label = "mini_heart_scale",
     )
 
+    val reduceMotion = rememberReducedMotionEnabled()
+
+    val miniBorderBrush = rememberLiquidGlassBorderBrush(durationMs = 7600, alphaScale = 1.05f)
+    val miniHaloPulse = rememberAmbientPulse(minValue = 0.92f, maxValue = 1.08f, durationMs = 3600, label = "mini_halo_pulse")
+
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = Color(0x52053D4A),
+        color = FrostedGlassPill,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .shadow(18.dp, RoundedCornerShape(24.dp), ambientColor = Color(0xFF03232A), spotColor = ElectricCyan)
+            .shadow(16.dp, RoundedCornerShape(24.dp), ambientColor = MidnightLyricsBase, spotColor = NovaViolet.copy(alpha = 0.55f))
             .border(
-                width = 1.2.dp,
-                brush = Brush.horizontalGradient(
-                    listOf(
-                        FrostedBorder.copy(alpha = 0.8f),
-                        Color.White.copy(alpha = 0.35f),
-                        FrostedBorder.copy(alpha = 0.8f),
-                    )
-                ),
+                width = 1.15.dp,
+                brush = miniBorderBrush,
                 shape = RoundedCornerShape(24.dp),
             )
             .clip(RoundedCornerShape(24.dp))
@@ -162,7 +163,7 @@ fun FloatingMiniPlayer(
                     cornerRadius = 14.dp,
                     modifier = Modifier
                         .size(46.dp)
-                        .border(1.dp, FrostedBorder.copy(alpha = 0.7f), RoundedCornerShape(14.dp)),
+                        .border(0.95.dp, miniBorderBrush, RoundedCornerShape(14.dp)),
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -170,39 +171,45 @@ fun FloatingMiniPlayer(
                         text = song.title,
                         style = MaterialTheme.typography.titleMedium,
                         fillColor = Color.White,
-                        glowColor = ElectricCyan,
-                        strokeWidthDp = 1.2.dp,
-                        glowRadius = 8f,
+                        glowColor = AquaCyan,
+                        strokeWidthDp = 1.0.dp,
+                        glowRadius = 7f,
                     )
                     Text(
                         text = song.artist,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color(0xFFD9F7FA),
+                        color = SteelSilver,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(
+                AnimatedGlowIconButton(
                     onClick = onToggleLike,
+                    active = song.liked,
                     modifier = Modifier.testTag("mini_player_like"),
                 ) {
                     Icon(
                         imageVector = if (song.liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = if (song.liked) "Quitar de favoritos" else "Agregar a favoritos",
-                        tint = if (song.liked) Color.White else Color(0xFFD5F3F7),
+                        tint = if (song.liked) AquaCyanSoft else SteelSilver,
                         modifier = Modifier.size(22.dp).scale(heartScale),
                     )
                 }
-                val ringAnim = rememberInfiniteTransition(label = "mini_ring")
-                val miniRingDeg by ringAnim.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(if (playback.isPlaying || playback.isResolvingStream) 2800 else 7500, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart,
-                    ),
-                    label = "mini_ring_deg",
-                )
+                val miniRingDeg = if (reduceMotion) {
+                    0f
+                } else {
+                    val ringAnim = rememberInfiniteTransition(label = "mini_ring")
+                    val deg by ringAnim.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 360f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(if (playback.isPlaying || playback.isResolvingStream) 5600 else 14000, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart,
+                        ),
+                        label = "mini_ring_deg",
+                    )
+                    deg
+                }
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -211,27 +218,39 @@ fun FloatingMiniPlayer(
                         .testTag("mini_player_play_pause"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Canvas(modifier = Modifier.size(42.dp)) {
-                        drawCircle(color = PlayerCoreNavy, radius = size.minDimension / 2f - 2.dp.toPx())
+                    Canvas(modifier = Modifier.size(46.dp)) {
+                        val r = size.minDimension / 2f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    NovaViolet.copy(alpha = 0.30f),
+                                    AquaCyan.copy(alpha = 0.18f),
+                                    Color.Transparent,
+                                ),
+                                radius = r * miniHaloPulse,
+                            ),
+                            radius = r * miniHaloPulse,
+                        )
+                        drawCircle(color = MidnightLyricsBase, radius = r - 4.dp.toPx())
                         rotate(degrees = miniRingDeg) {
                             drawCircle(
-                                brush = Brush.sweepGradient(listOf(NeonPurpleGlow, NeonAqua, NeonPurple, NeonPurpleGlow)),
-                                radius = size.minDimension / 2f - 1.5.dp.toPx(),
-                                style = Stroke(width = 2.4.dp.toPx()),
+                                brush = Brush.sweepGradient(listOf(NovaVioletSoft, AquaCyan, NovaViolet, NovaVioletSoft)),
+                                radius = r - 3.5.dp.toPx(),
+                                style = Stroke(width = 2.1.dp.toPx()),
                             )
                         }
                     }
                     when {
                         playback.isResolvingStream -> CircularProgressIndicator(
-                            color = Color.White,
+                            color = AquaCyanSoft,
                             strokeWidth = 2.dp,
                             modifier = Modifier.size(18.dp),
                         )
                         else -> AnimatedContent(
                             targetState = playback.isPlaying,
                             transitionSpec = {
-                                (scaleIn(spring(dampingRatio = 0.45f)) + fadeIn(tween(140))) togetherWith
-                                    (scaleOut(tween(110)) + fadeOut(tween(110)))
+                                (scaleIn(spring(dampingRatio = 0.65f)) + fadeIn(tween(180))) togetherWith
+                                    (scaleOut(tween(130)) + fadeOut(tween(130)))
                             },
                             label = "mini_play_morph",
                         ) { playing ->
@@ -247,11 +266,11 @@ fun FloatingMiniPlayer(
             }
             LinearProgressIndicator(
                 progress = { progress },
-                color = NeonAqua,
-                trackColor = Color.White.copy(alpha = 0.16f),
+                color = AquaCyan,
+                trackColor = Color.White.copy(alpha = 0.12f),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp),
+                    .height(2.dp),
             )
         }
     }
@@ -266,6 +285,10 @@ fun FloatingPillNavBar(
     onSelectTab: (TopTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val navBorderBrush = rememberLiquidGlassBorderBrush(durationMs = 8200, alphaScale = 1.05f)
+    val tabRingDeg = rememberNeonRingAngle(durationMs = 7000, label = "nav_tab_ring")
+    val tabPulse = rememberAmbientPulse(minValue = 0.92f, maxValue = 1.08f, durationMs = 3000, label = "nav_tab_pulse")
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -279,16 +302,10 @@ fun FloatingPillNavBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
-                .shadow(18.dp, CircleShape, ambientColor = Color(0xFF032128), spotColor = ElectricCyan)
+                .shadow(16.dp, CircleShape, ambientColor = MidnightLyricsBase, spotColor = AquaCyan.copy(alpha = 0.45f))
                 .border(
-                    1.2.dp,
-                    Brush.horizontalGradient(
-                        listOf(
-                            FrostedBorder.copy(alpha = 0.72f),
-                            Color.White.copy(alpha = 0.35f),
-                            FrostedBorder.copy(alpha = 0.72f),
-                        )
-                    ),
+                    1.15.dp,
+                    navBorderBrush,
                     CircleShape,
                 ),
         ) {
@@ -304,12 +321,13 @@ fun FloatingPillNavBar(
                     val interaction = remember { MutableInteractionSource() }
                     val pressed by interaction.collectIsPressedAsState()
                     val pillColor by animateColorAsState(
-                        targetValue = if (selected) Color(0x42FFFFFF) else Color.Transparent,
-                        animationSpec = spring(),
+                        targetValue = if (selected) AquaCyan.copy(alpha = 0.18f) else Color.Transparent,
+                        animationSpec = tween(260),
                         label = "tab_pill",
                     )
                     val iconTint by animateColorAsState(
-                        targetValue = if (selected) Color.White else Color(0xCCD5F3F7),
+                        targetValue = if (selected) AquaCyanSoft else SteelSilver.copy(alpha = 0.78f),
+                        animationSpec = tween(260),
                         label = "tab_tint",
                     )
                     val itemScale by animateFloatAsState(
@@ -343,8 +361,8 @@ fun FloatingPillNavBar(
                             .background(pillColor)
                             .then(
                                 if (selected) Modifier.border(
-                                    1.dp,
-                                    FrostedBorder.copy(alpha = 0.78f),
+                                    1.2.dp,
+                                    navBorderBrush,
                                     CircleShape,
                                 ) else Modifier
                             )
@@ -357,18 +375,51 @@ fun FloatingPillNavBar(
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                contentDescription = tab.label,
-                                tint = iconTint,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                        translationY = iconOffsetY.toPx()
-                                    },
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                if (selected) {
+                                    Canvas(modifier = Modifier.size(30.dp)) {
+                                        val r = size.minDimension / 2f
+                                        drawCircle(
+                                            brush = Brush.radialGradient(
+                                                colors = listOf(
+                                                    AquaCyan.copy(alpha = 0.30f),
+                                                    NovaViolet.copy(alpha = 0.14f),
+                                                    Color.Transparent,
+                                                ),
+                                                radius = r * tabPulse,
+                                            ),
+                                            radius = r * tabPulse,
+                                        )
+                                        rotate(degrees = tabRingDeg) {
+                                            drawCircle(
+                                                brush = Brush.sweepGradient(
+                                                    listOf(
+                                                        AquaCyan.copy(alpha = 0.85f),
+                                                        NovaVioletSoft.copy(alpha = 0.75f),
+                                                        Color.Transparent,
+                                                        AquaCyanSoft.copy(alpha = 0.80f),
+                                                        AquaCyan.copy(alpha = 0.85f),
+                                                    ),
+                                                ),
+                                                radius = r - 1.5.dp.toPx(),
+                                                style = Stroke(width = 1.4.dp.toPx()),
+                                            )
+                                        }
+                                    }
+                                }
+                                Icon(
+                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = tab.label,
+                                    tint = iconTint,
+                                    modifier = Modifier
+                                        .size(21.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                            translationY = iconOffsetY.toPx()
+                                        },
+                                )
+                            }
                             AnimatedVisibility(
                                 visible = selected,
                                 enter = fadeIn(tween(180)) + scaleIn(spring(dampingRatio = 0.6f), initialScale = 0.8f),
