@@ -220,7 +220,7 @@ object YouTubeMusicClient {
         }.orEmpty()
 
         val meta = parseSubtitleParts(
-            if (lengthText.isNotBlank()) bylineRuns + lengthText else bylineRuns
+            if (lengthText.isNotBlank()) bylineRuns + listOf(" • ", lengthText) else bylineRuns
         )
         val art = extractThumbnailFromSimpleList(item["thumbnail"]?.jsonObjectOrNull())
         return buildSongEntity(
@@ -338,7 +338,9 @@ object YouTubeMusicClient {
             ?.get("musicResponsiveListItemFixedColumnRenderer")?.jsonObjectOrNull()
             ?.get("text")?.jsonObjectOrNull()?.runsList().orEmpty()
 
-        val meta = parseSubtitleParts(subtitleRuns + fixedRuns)
+        val meta = parseSubtitleParts(
+            if (fixedRuns.isNotEmpty()) subtitleRuns + " • " + fixedRuns else subtitleRuns
+        )
         val art = extractBestThumb(item["thumbnail"]?.jsonObjectOrNull())
         return buildSongEntity(videoId, title, meta.artist, meta.album, meta.durationMs, art)
     }

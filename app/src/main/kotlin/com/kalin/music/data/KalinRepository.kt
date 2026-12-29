@@ -254,6 +254,9 @@ class KalinRepository(private val context: Context) {
         }
     }
 
+    suspend fun fetchCreatorChannel(): Result<com.kalin.music.data.online.YouTubeChannelInfo> =
+        com.kalin.music.data.online.YouTubeChannelClient.fetchChannel()
+
     suspend fun ensureSongSaved(song: SongEntity) {
         if (dao.getSongById(song.id) == null) {
             dao.upsertSong(song)

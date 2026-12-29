@@ -3,6 +3,7 @@ package com.kalin.music
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
@@ -119,6 +120,9 @@ private fun KalinRoot(viewModel: KalinViewModel) {
     val isSearchingOnline by viewModel.isSearchingOnline.collectAsStateWithLifecycle()
     val onlineError by viewModel.onlineError.collectAsStateWithLifecycle()
     val onlineSearchError by viewModel.onlineSearchError.collectAsStateWithLifecycle()
+    val creatorChannel by viewModel.creatorChannel.collectAsStateWithLifecycle()
+    val isLoadingCreatorChannel by viewModel.isLoadingCreatorChannel.collectAsStateWithLifecycle()
+    val creatorChannelError by viewModel.creatorChannelError.collectAsStateWithLifecycle()
     val libraryFilter by viewModel.libraryFilter.collectAsStateWithLifecycle()
     val sortOption by viewModel.sortOption.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanningLocal.collectAsStateWithLifecycle()
@@ -406,12 +410,21 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                     onlineTrending = onlineTrending,
                                     isLoadingTrending = isLoadingTrending,
                                     onlineError = onlineError,
+                                    creatorChannel = creatorChannel,
+                                    isLoadingCreatorChannel = isLoadingCreatorChannel,
+                                    creatorChannelError = creatorChannelError,
                                     playlists = playlists,
                                     selectedMood = selectedMood,
                                     playback = playback,
                                     showAudioBadges = settings.showAudioBadges,
                                     onSelectMood = viewModel::setHomeMood,
                                     onRetryTrending = { viewModel.refreshOnlineTrending() },
+                                    onRetryCreatorChannel = { viewModel.refreshCreatorChannel() },
+                                    onOpenChannelUrl = { url ->
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                        }
+                                    },
                                     onOpenSearchOnline = {
                                         viewModel.setSearchOnlineMode(true)
                                         currentTab = TopTab.SEARCH

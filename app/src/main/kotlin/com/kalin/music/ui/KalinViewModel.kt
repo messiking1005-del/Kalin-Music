@@ -12,6 +12,7 @@ import com.kalin.music.data.db.SearchHistoryEntity
 import com.kalin.music.data.db.SongEntity
 import com.kalin.music.data.db.SortOption
 import com.kalin.music.data.db.ThemeMode
+import com.kalin.music.data.online.YouTubeChannelInfo
 import com.kalin.music.data.online.YouTubeMusicClient
 import com.kalin.music.data.prefs.UserSettings
 import com.kalin.music.playback.AudioFxState
@@ -98,6 +99,15 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
     private val _onlineSearchError = MutableStateFlow<String?>(null)
     val onlineSearchError: StateFlow<String?> = _onlineSearchError.asStateFlow()
 
+    private val _creatorChannel = MutableStateFlow(YouTubeChannelInfo())
+    val creatorChannel: StateFlow<YouTubeChannelInfo> = _creatorChannel.asStateFlow()
+
+    private val _isLoadingCreatorChannel = MutableStateFlow(false)
+    val isLoadingCreatorChannel: StateFlow<Boolean> = _isLoadingCreatorChannel.asStateFlow()
+
+    private val _creatorChannelError = MutableStateFlow<String?>(null)
+    val creatorChannelError: StateFlow<String?> = _creatorChannelError.asStateFlow()
+
     private val _libraryFilter = MutableStateFlow(LibraryFilter.SONGS)
     val libraryFilter: StateFlow<LibraryFilter> = _libraryFilter.asStateFlow()
 
@@ -153,8 +163,9 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
             playbackController.setAutoplayQueue(saved.autoplayQueue)
             playbackController.setPlaybackSpeed(saved.defaultSpeed)
 
-            // Fetch real online trending tracks (YouTube Music InnerTube, Audius fallback)
+            // Fetch real online trending tracks (YouTube Music InnerTube, Audius fallback) + creator YouTube channel
             refreshOnlineTrending()
+            refreshCreatorChannel()
 
             // Keep playback queue metadata synced with Room likes/play counts/lyrics offsets
             launch {
@@ -199,6 +210,26 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }.onFailure { err ->
                 _onlineError.value = err.message ?: "No se pudo conectar con YouTube Music."
+            }
+        }
+    }
+
+    fun refreshCreatorChannel() {
+        if (_isLoadingCreatorChannel.value) return
+        viewModelScope.launch {
+            _isLoadingCreatorChannel.value = true
+            _creatorChannelError.value = null
+            val res = repository.fetchCreatorChannel()
+            _isLoadingCreatorChannel.value = false
+            res.onSuccess { info ->
+                val savedMap = allSongs.value.associateBy { it.id }
+                val syncedVideos = info.videos.map { savedMap[it.id] ?: it }
+                _creatorChannel.value = info.copy(videos = syncedVideos)
+                if (syncedVideos.isEmpty()) {
+                    _creatorChannelError.value = "Aún no se pudieron obtener los videos del canal."
+                }
+            }.onFailure { err ->
+                _creatorChannelError.value = err.message ?: "No se pudo cargar el canal."
             }
         }
     }
