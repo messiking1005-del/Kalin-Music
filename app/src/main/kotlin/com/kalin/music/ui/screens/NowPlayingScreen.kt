@@ -90,10 +90,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -101,7 +99,6 @@ import com.kalin.music.data.db.LyricsEntity
 import com.kalin.music.data.db.RepeatModeState
 import com.kalin.music.data.db.SongEntity
 import com.kalin.music.data.db.ThemeMode
-import com.kalin.music.data.lyrics.LrclibClient
 import com.kalin.music.playback.PlaybackUiState
 import com.kalin.music.ui.components.AnimatedGlassCircleButton
 import com.kalin.music.ui.components.AnimatedGlowIconButton
@@ -110,6 +107,7 @@ import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.LiquidGlassBackground
 import com.kalin.music.ui.components.LiquidGlassMode
 import com.kalin.music.ui.components.LocalAmbientClock
+import com.kalin.music.ui.components.LyricFlowCinematicPanel
 import com.kalin.music.ui.components.animatedLiquidGlassBorder
 import com.kalin.music.ui.components.clockAngleDeg
 import com.kalin.music.ui.components.clockPulse
@@ -380,10 +378,11 @@ fun NowPlayingScreen(
                         }
 
                         PlayerPanelMode.LYRICS -> {
-                            LyricsPanel(
+                            LyricFlowCinematicPanel(
                                 song = song,
                                 lyrics = lyrics,
                                 positionMs = playback.positionMs + song.lyricsOffsetMs,
+                                isPlaying = playback.isPlaying,
                                 fontSizeSp = lyricsFontSizeSp,
                                 isFetching = isFetchingLyrics,
                                 onSeek = { targetMs -> onSeek((targetMs - song.lyricsOffsetMs).coerceAtLeast(0L)) },
@@ -1153,350 +1152,6 @@ private fun AnimatedPillIconButton(
     }
 }
 
-private data class LyricPrismSpark(
-    val xNorm: Float,
-    val yNorm: Float,
-    val vxNorm: Float,
-    val vyNorm: Float,
-    val radiusDp: Float,
-    val isCyan: Boolean,
-    val birthSec: Float,
-    val lifeSec: Float,
-    val swayPhase: Float,
-)
-
-@Composable
-private fun LyricsPanel(
-    song: SongEntity,
-    lyrics: LyricsEntity?,
-    positionMs: Long,
-    fontSizeSp: Float,
-    isFetching: Boolean,
-    onSeek: (Long) -> Unit,
-    onFetchOnline: () -> Unit,
-    onAdjustOffset: (Int) -> Unit,
-) {
-    val lines = remember(lyrics?.syncedLrc) { LrclibClient.parseLrc(lyrics?.syncedLrc.orEmpty()) }
-    val activeIdx = remember(lines, positionMs) {
-        lines.indexOfLast { it.timestampMs <= positionMs }.coerceAtLeast(0)
-    }
-    val listState = rememberLazyListState()
-    val clock = LocalAmbientClock.current
-    val density = LocalDensity.current.density
-    val sparks = remember(song.id) { mutableStateListOf<LyricPrismSpark>() }
-    var lastBurstIdx by remember(song.id) { mutableStateOf(-1) }
-    var ribbonBirthSec by remember(song.id) { mutableFloatStateOf(-10f) }
-    var activeLinePulseProgress by remember(song.id) { mutableFloatStateOf(1f) }
-
-    LaunchedEffect(activeIdx) {
-        if (lines.isNotEmpty() && activeIdx in lines.indices) {
-            launch {
-                runCatching { listState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0)) }
-            }
-
-            val now = clock.value
-            // Pulso de entrada épico para la nueva línea activa (withFrameNanos)
-            if (lastBurstIdx != activeIdx) {
-                if (lastBurstIdx >= 0 && activeIdx > lastBurstIdx) {
-                    // Limpiar partículas vencidas
-                    sparks.removeAll { s ->
-                        val age = if (now >= s.birthSec) now - s.birthSec else (now + 3600f - s.birthSec)
-                        age > s.lifeSec
-                    }
-                    // Destello horizontal tipo prisma en la zona donde se disuelve la letra cantada
-                    ribbonBirthSec = now
-                    // Explosión ascendente de chispas luminosas Aqua Cyan y Nova Violet
-                    val rnd = Random(activeIdx * 997 + song.id.hashCode())
-                    val burstCount = 28
-                    repeat(burstCount) { i ->
-                        if (sparks.size >= 96) sparks.removeAt(0)
-                        val spread = (i.toFloat() / burstCount) * 0.86f + 0.07f
-                        sparks.add(
-                            LyricPrismSpark(
-                                xNorm = (spread + (rnd.nextFloat() - 0.5f) * 0.10f).coerceIn(0.04f, 0.96f),
-                                yNorm = 0.22f + (rnd.nextFloat() - 0.5f) * 0.08f,
-                                vxNorm = (rnd.nextFloat() - 0.5f) * 0.14f,
-                                vyNorm = -(0.14f + rnd.nextFloat() * 0.22f),
-                                radiusDp = 1.6f + rnd.nextFloat() * 3.4f,
-                                isCyan = rnd.nextFloat() > 0.42f,
-                                birthSec = now + rnd.nextFloat() * 0.18f,
-                                lifeSec = 1.05f + rnd.nextFloat() * 0.95f,
-                                swayPhase = rnd.nextFloat() * 2f * PI.toFloat(),
-                            )
-                        )
-                    }
-                }
-                lastBurstIdx = activeIdx
-                activeLinePulseProgress = 0f
-                val durationNs = 480_000_000L
-                var startNanos = -1L
-                while (true) {
-                    val done = withFrameNanos { frameNanos ->
-                        if (startNanos < 0L) startNanos = frameNanos
-                        val raw = ((frameNanos - startNanos).toFloat() / durationNs.toFloat()).coerceIn(0f, 1f)
-                        activeLinePulseProgress = raw
-                        raw >= 1f
-                    }
-                    if (done) break
-                }
-            }
-        }
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = lyrics?.source ?: "Sin letras todavía",
-                style = MaterialTheme.typography.labelMedium,
-                color = SteelSilver,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(
-                    selected = false,
-                    onClick = { onAdjustOffset(-250) },
-                    label = { Text("-0.25s", style = MaterialTheme.typography.labelSmall, color = SteelSilver) },
-                    colors = FilterChipDefaults.filterChipColors(containerColor = Color(0x66000C3B)),
-                )
-                Text(
-                    text = String.format(Locale.US, "%+.2fs", song.lyricsOffsetMs / 1000f),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AquaCyanSoft,
-                )
-                FilterChip(
-                    selected = false,
-                    onClick = { onAdjustOffset(250) },
-                    label = { Text("+0.25s", style = MaterialTheme.typography.labelSmall, color = SteelSilver) },
-                    colors = FilterChipDefaults.filterChipColors(containerColor = Color(0x66000C3B)),
-                )
-                AnimatedGlowIconButton(onClick = onFetchOnline, enabled = !isFetching, active = isFetching) {
-                    if (isFetching) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = AquaCyan)
-                    } else {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Buscar letras en LRCLib", tint = AquaCyanSoft)
-                    }
-                }
-            }
-        }
-
-        if (lines.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "No hay letras sincronizadas guardadas para esta canción.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = SteelSilver,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    TextButton(onClick = onFetchOnline) {
-                        Text("Buscar en LRCLib", color = AquaCyan)
-                    }
-                }
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            ) {
-                // Lista de letras con máscara vertical de disolución suave (Ascenso Prisma)
-                LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(top = 64.dp, bottom = 72.dp),
-                    verticalArrangement = Arrangement.spacedBy(22.dp),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                        .drawWithContent {
-                            drawContent()
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.Transparent,
-                                        0.18f to Color.White.copy(alpha = 0.25f),
-                                        0.34f to Color.White,
-                                        0.84f to Color.White,
-                                        1.0f to Color.Transparent,
-                                    )
-                                ),
-                                blendMode = BlendMode.DstIn,
-                            )
-                        },
-                ) {
-                    itemsIndexed(lines) { idx, line ->
-                        val isActive = idx == activeIdx
-                        val isSung = idx < activeIdx
-
-                        val lineModifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer {
-                                val layoutInfo = listState.layoutInfo
-                                val viewportH = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset)
-                                    .toFloat().coerceAtLeast(1f)
-                                val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == idx }
-                                val centerNorm = if (itemInfo != null) {
-                                    (itemInfo.offset + itemInfo.size * 0.5f) / viewportH
-                                } else {
-                                    if (isSung) 0.1f else 0.7f
-                                }
-                                val t = clock.value
-                                cameraDistance = 9.5f * density
-                                transformOrigin = TransformOrigin(0.5f, 0.25f)
-
-                                if (isSung) {
-                                    // Desaparición épica al subir: inclinación 3D, estiramiento de luz y vaporización
-                                    val vanishRaw = ((0.39f - centerNorm) / 0.34f).coerceIn(0f, 1f)
-                                    val vanish = vanishRaw * vanishRaw * (3f - 2f * vanishRaw)
-                                    rotationX = 8f + 62f * vanish
-                                    scaleX = 0.98f + 0.18f * vanish
-                                    scaleY = (0.96f - 0.54f * vanish).coerceAtLeast(0.32f)
-                                    translationY = -48f * vanish
-                                    alpha = ((0.56f - 0.56f * vanish * 1.18f)).coerceIn(0f, 1f)
-                                } else if (isActive) {
-                                    val enter = 1f - (1f - activeLinePulseProgress).let { it * it * it }
-                                    val breathe = clockPulse(t, 1.01f, 1.055f, 2.2f)
-                                    val pop = 0.94f + 0.08f * enter
-                                    scaleX = pop * breathe
-                                    scaleY = pop * breathe
-                                    translationY = (1f - enter) * 18f
-                                    rotationX = (1f - enter) * -14f
-                                    alpha = (0.65f + 0.35f * enter).coerceIn(0f, 1f)
-                                } else {
-                                    val bottomFade = ((centerNorm - 0.80f) / 0.22f).coerceIn(0f, 1f)
-                                    scaleX = 0.96f
-                                    scaleY = 0.96f
-                                    rotationX = -6f * bottomFade
-                                    alpha = (0.72f - 0.45f * bottomFade).coerceIn(0.2f, 0.72f)
-                                }
-                            }
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { onSeek(line.timestampMs) }
-                            .padding(vertical = 5.dp, horizontal = 8.dp)
-
-                        if (isActive) {
-                            GlowingOutlinedText(
-                                text = line.text,
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontSize = fontSizeSp.sp,
-                                    lineHeight = (fontSizeSp + 9f).sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                fillColor = AquaCyan,
-                                glowColor = AquaCyan,
-                                strokeColor = MidnightLyricsBase.copy(alpha = 0.65f),
-                                strokeWidthDp = 0.9.dp,
-                                glowRadius = 11f,
-                                maxLines = 4,
-                                modifier = lineModifier,
-                            )
-                        } else {
-                            Text(
-                                text = line.text,
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontSize = fontSizeSp.sp,
-                                    lineHeight = (fontSizeSp + 8f).sp,
-                                    fontWeight = if (isSung) FontWeight.SemiBold else FontWeight.Medium,
-                                ),
-                                color = if (isSung) {
-                                    NovaVioletSoft.copy(alpha = 0.82f)
-                                } else {
-                                    SteelSilver.copy(alpha = 0.68f)
-                                },
-                                modifier = lineModifier,
-                            )
-                        }
-                    }
-                }
-
-                // Capa ligera de partículas prismáticas y destello de desintegración en la parte superior
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val t = clock.value
-                    val w = size.width
-                    val h = size.height
-
-                    // Destello horizontal suave cuando una línea acaba de subir y disolverse
-                    val ribbonAge = if (t >= ribbonBirthSec) t - ribbonBirthSec else (t + 3600f - ribbonBirthSec)
-                    if (ribbonBirthSec >= 0f && ribbonAge in 0f..0.85f) {
-                        val rp = ribbonAge / 0.85f
-                        val rAlpha = sin(rp * PI.toFloat()).coerceIn(0f, 1f) * 0.65f
-                        val ry = h * (0.24f - 0.12f * rp)
-                        val span = w * (0.35f + 0.65f * rp)
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    NovaViolet.copy(alpha = rAlpha * 0.7f),
-                                    AquaCyan.copy(alpha = rAlpha),
-                                    Color.White.copy(alpha = rAlpha * 0.8f),
-                                    AquaCyanSoft.copy(alpha = rAlpha),
-                                    NovaVioletSoft.copy(alpha = rAlpha * 0.7f),
-                                    Color.Transparent,
-                                ),
-                                startX = (w - span) / 2f,
-                                endX = (w + span) / 2f,
-                            ),
-                            topLeft = Offset((w - span) / 2f, ry - 14.dp.toPx()),
-                            size = Size(span, 28.dp.toPx()),
-                        )
-                    }
-
-                    // Partículas ascendentes de la disolución épica (Aqua Cyan ↔ Nova Violet)
-                    for (s in sparks) {
-                        val age = if (t >= s.birthSec) t - s.birthSec else (t + 3600f - s.birthSec)
-                        if (age in 0f..s.lifeSec) {
-                            val np = age / s.lifeSec
-                            val fade = sin(np * PI.toFloat()).coerceIn(0f, 1f) * (1f - np * 0.35f)
-                            val sway = sin(np * 5.2f + s.swayPhase) * 0.022f
-                            val cx = (s.xNorm + s.vxNorm * age + sway) * w
-                            val cy = (s.yNorm + s.vyNorm * age) * h
-                            val r = s.radiusDp.dp.toPx() * (1.15f - 0.55f * np)
-                            val coreColor = if (s.isCyan) AquaCyanSoft else NovaVioletSoft
-                            val haloColor = if (s.isCyan) AquaCyan else NovaViolet
-
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = 0.85f * fade),
-                                        haloColor.copy(alpha = 0.55f * fade),
-                                        Color.Transparent,
-                                    ),
-                                    center = Offset(cx, cy),
-                                    radius = r * 3.4f,
-                                ),
-                                radius = r * 3.4f,
-                                center = Offset(cx, cy),
-                            )
-                            drawCircle(
-                                color = coreColor.copy(alpha = 0.95f * fade),
-                                radius = r,
-                                center = Offset(cx, cy),
-                            )
-                        }
-                    }
-
-                    // Brisas de luz prismática flotando muy suavemente en la zona de desaparición superior
-                    for (m in 0 until 6) {
-                        val phase = (t * 0.28f + m * 0.17f) % 1f
-                        val mx = w * (0.12f + ((m * 0.16f + sin(t * 0.6f + m) * 0.04f) % 0.76f))
-                        val my = h * (0.28f - phase * 0.26f)
-                        val ma = sin(phase * PI.toFloat()).coerceIn(0f, 1f) * 0.42f
-                        drawCircle(
-                            color = (if (m % 2 == 0) AquaCyan else NovaVioletSoft).copy(alpha = ma),
-                            radius = (1.6f + (m % 3) * 0.6f).dp.toPx(),
-                            center = Offset(mx, my),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun QueuePanel(

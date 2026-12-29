@@ -151,15 +151,15 @@ half4 main(float2 fragCoord) {
     col = mix(lyricsBase, col, 0.58 + 0.42 * vig);
 
     if (uIsLyrics > 0.5) {
-        // Modo Letras: cambio tenue que conserva claramente las ondas de prisma líquido.
-        float lyricsDim = 0.68;
-        float3 subtleMid = mix(midnight, lyricsBase, 0.52);
+        // Modo Letras (LYRIC FLOW CINEMATIC): azul medianoche profundo con ondas suaves y violeta muy discreto.
+        float lyricsDim = 0.58;
+        float3 subtleMid = mix(midnight, lyricsBase, 0.72);
         float3 darkCol = subtleMid;
-        darkCol = mix(darkCol, novaViolet * 0.68, violetFlow * 0.46 * intensity * lyricsDim);
-        darkCol = mix(darkCol, aquaCyan * 0.68, cyanFlow * 0.44 * intensity * lyricsDim);
-        darkCol += pearlTint * pearl * (0.16 * intensity * lyricsDim) * (0.36 + 0.64 * max(violetFlow, cyanFlow));
-        float lyricsVig = smoothstep(1.75, 0.18, length(uv));
-        col = mix(lyricsBase, darkCol, 0.70 + 0.30 * lyricsVig);
+        darkCol = mix(darkCol, aquaCyan * 0.62, cyanFlow * 0.36 * intensity * lyricsDim);
+        darkCol = mix(darkCol, novaViolet * 0.52, violetFlow * 0.24 * intensity * lyricsDim);
+        darkCol += pearlTint * pearl * (0.11 * intensity * lyricsDim) * (0.32 + 0.68 * cyanFlow);
+        float lyricsVig = smoothstep(1.68, 0.16, length(uv));
+        col = mix(lyricsBase, darkCol, 0.66 + 0.34 * lyricsVig);
     }
 
     return half4(clamp(col, 0.0, 1.0), 1.0);
@@ -353,57 +353,57 @@ private fun DrawScope.drawSoftMidnightLyricsFallback(
     drawRect(
         brush = Brush.linearGradient(
             colorStops = arrayOf(
-                0.0f to Color(0xFF000622),
-                0.42f to MidnightDeep,
-                0.78f to Color(0xFF060830),
-                1.0f to MidnightLyricsBase,
+                0.0f to Color(0xFF000418),
+                0.42f to MidnightLyricsBase,
+                0.78f to Color(0xFF020724),
+                1.0f to Color(0xFF000312),
             ),
             start = Offset(w * (0.15f + 0.15f * cos(angle)), 0f),
             end = Offset(w * (0.75f + 0.25f * sin(angle)), h),
         ),
     )
 
-    val subtle = (0.48f + 0.52f * glowStrength) * 0.72f
+    val subtle = (0.48f + 0.52f * glowStrength) * 0.62f
 
     drawSoftLiquidLobe(
         center = Offset(w * (0.20f + 0.22f * sin(angle)), h * (0.22f + 0.12f * cos(angle))),
         width = w * 1.48f,
         height = h * 0.74f,
         rotationDeg = -22f + 16f * sin(angle),
-        innerColor = NovaVioletSoft.copy(alpha = 0.22f * subtle),
-        midColor = NovaViolet.copy(alpha = 0.16f * subtle),
+        innerColor = NovaVioletSoft.copy(alpha = 0.11f * subtle),
+        midColor = NovaViolet.copy(alpha = 0.08f * subtle),
     )
     drawSoftLiquidLobe(
         center = Offset(w * (0.82f + 0.20f * cos(angle)), h * (0.38f + 0.14f * sin(angle))),
         width = w * 1.52f,
         height = h * 0.70f,
         rotationDeg = 28f + 18f * cos(angle),
-        innerColor = AquaCyanSoft.copy(alpha = 0.22f * subtle),
-        midColor = AquaCyan.copy(alpha = 0.16f * subtle),
+        innerColor = AquaCyanSoft.copy(alpha = 0.20f * subtle),
+        midColor = AquaCyan.copy(alpha = 0.14f * subtle),
     )
     drawSoftLiquidLobe(
         center = Offset(w * (0.48f + 0.24f * cos(angle + 1.4f)), h * (0.56f + 0.13f * sin(angle))),
         width = w * 1.58f,
         height = h * 0.60f,
         rotationDeg = -14f + 14f * sin(angle * 2f),
-        innerColor = AquaCyan.copy(alpha = 0.20f * subtle),
-        midColor = NovaVioletDeep.copy(alpha = 0.16f * subtle),
+        innerColor = AquaCyan.copy(alpha = 0.18f * subtle),
+        midColor = NovaVioletDeep.copy(alpha = 0.09f * subtle),
     )
     drawSoftLiquidLobe(
         center = Offset(w * (0.26f + 0.22f * sin(angle + 2.5f)), h * (0.80f + 0.10f * cos(angle))),
         width = w * 1.46f,
         height = h * 0.64f,
         rotationDeg = 18f - 14f * cos(angle),
-        innerColor = NovaViolet.copy(alpha = 0.20f * subtle),
-        midColor = AquaCyanDeep.copy(alpha = 0.16f * subtle),
+        innerColor = NovaViolet.copy(alpha = 0.10f * subtle),
+        midColor = AquaCyanDeep.copy(alpha = 0.13f * subtle),
     )
     drawSoftLiquidLobe(
         center = Offset(w * (0.76f + 0.18f * cos(angle + 3.1f)), h * (0.84f - 0.10f * sin(angle))),
         width = w * 1.40f,
         height = h * 0.56f,
         rotationDeg = -26f + 14f * sin(angle),
-        innerColor = AquaCyanSoft.copy(alpha = 0.18f * subtle),
-        midColor = MidnightBlue.copy(alpha = 0.14f),
+        innerColor = AquaCyanSoft.copy(alpha = 0.14f * subtle),
+        midColor = MidnightBlue.copy(alpha = 0.12f),
     )
 
     val sheenX = w * (0.5f + 0.45f * sin(angle))
