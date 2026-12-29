@@ -61,10 +61,12 @@ import coil3.compose.AsyncImage
 import com.kalin.music.R
 import com.kalin.music.data.db.PlaylistWithSongs
 import com.kalin.music.data.db.SongEntity
+import com.kalin.music.data.online.YouTubeChannelInfo
 import com.kalin.music.playback.PlaybackUiState
 import com.kalin.music.ui.components.AnimatedGlassCircleButton
 import com.kalin.music.ui.components.ArtworkImage
 import com.kalin.music.ui.components.AudioFormatBadge
+import com.kalin.music.ui.components.CreatorChannelSection
 import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.SectionHeader
 import com.kalin.music.ui.components.SongRow
@@ -83,12 +85,17 @@ fun HomeScreen(
     onlineTrending: List<SongEntity>,
     isLoadingTrending: Boolean,
     onlineError: String?,
+    creatorChannel: YouTubeChannelInfo,
+    isLoadingCreatorChannel: Boolean,
+    creatorChannelError: String?,
     playlists: List<PlaylistWithSongs>,
     selectedMood: String,
     playback: PlaybackUiState,
     showAudioBadges: Boolean,
     onSelectMood: (String) -> Unit,
     onRetryTrending: () -> Unit,
+    onRetryCreatorChannel: () -> Unit,
+    onOpenChannelUrl: (String) -> Unit,
     onOpenSearchOnline: () -> Unit,
     onPlaySong: (SongEntity, List<SongEntity>) -> Unit,
     onPlayAll: (List<SongEntity>, Boolean) -> Unit,
@@ -277,6 +284,22 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+
+        // Perfil oficial del canal de YouTube del creador + canciones subidas
+        item {
+            CreatorChannelSection(
+                channel = creatorChannel,
+                isLoading = isLoadingCreatorChannel,
+                error = creatorChannelError,
+                playback = playback,
+                showAudioBadges = showAudioBadges,
+                onPlaySong = onPlaySong,
+                onPlayAll = onPlayAll,
+                onOpenChannel = onOpenChannelUrl,
+                onSubscribe = onOpenChannelUrl,
+                onRetry = onRetryCreatorChannel,
+            )
         }
 
         // Tendencias en línea (YouTube Music — gratis y sin iniciar sesión)
