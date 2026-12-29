@@ -64,9 +64,10 @@ class PlaybackController(
     val fxEngine: AudioFxEngine,
     private val onSongStarted: (SongEntity) -> Unit,
 ) {
+    private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
+    private val player: ExoPlayer = ExoPlayer.Builder(appContext)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -74,6 +75,7 @@ class PlaybackController(
                 .build(),
             true,
         )
+        .setWakeMode(C.WAKE_MODE_NETWORK)
         .setHandleAudioBecomingNoisy(true)
         .build()
 
@@ -95,6 +97,9 @@ class PlaybackController(
             override fun onPlaybackState(videoId: String, isPlaying: Boolean, isBuffering: Boolean) {
                 if (!isUsingYouTubeEmbed || activeYouTubeVideoId != videoId) return
                 ytIsPlaying = isPlaying
+                if (isPlaying || isBuffering) {
+                    KalinPlaybackService.ensureStarted(appContext)
+                }
                 _state.update {
                     it.copy(
                         isPlaying = isPlaying,
@@ -155,6 +160,7 @@ class PlaybackController(
                     )
                 }
                 if (isPlaying) {
+                    KalinPlaybackService.ensureStarted(appContext)
                     attachFx()
                     startPositionUpdates()
                 } else {
@@ -371,6 +377,7 @@ class PlaybackController(
         stopYouTubeIfActive()
         if (queueHasYt) {
             singleSourceMode = true
+            KalinPlaybackService.ensureStarted(appContext)
             player.setMediaItem(song.toMediaItem())
             player.prepare()
             player.playWhenReady = true
@@ -385,6 +392,7 @@ class PlaybackController(
             player.setMediaItems(effectiveQueue.map { it.toMediaItem() }, targetIndex, 0L)
             player.prepare()
         }
+        KalinPlaybackService.ensureStarted(appContext)
         player.playWhenReady = true
         onSongStarted(song)
     }
@@ -407,6 +415,7 @@ class PlaybackController(
                 errorMessage = null,
             )
         }
+        KalinPlaybackService.ensureStarted(appContext)
         youTubePlayer.loadAndPlay(videoId = videoId, speed = _state.value.speed)
     }
 
@@ -448,6 +457,55 @@ class PlaybackController(
         }
         singleSourceMode = needsSingle
         _state.update { it.copy(queue = current) }
+    }
+
+    /**
+     * Reemplaza únicamente las canciones posteriores a la pista actual con sugerencias
+     * del mismo género/estilo sin interrumpir ni reiniciar la reproducción en curso.
+     */
+    fun replaceUpcomingWithSuggestions(forSongId: String, suggestions: List<SongEntity>) {
+        val st = _state.value
+        if (st.currentSong?.id != forSongId || suggestions.isEmpty()) return
+        val keepCount = (st.currentIndex + 1).coerceIn(0, st.queue.size)
+        val prefix = st.queue.take(keepCount)
+        val prefixIds = prefix.mapTo(mutableSetOf()) { it.id }
+        val freshUpcoming = suggestions
+            .filter { it.id !in prefixIds }
+            .distinctBy { it.id }
+        if (freshUpcoming.isEmpty()) return
+
+        val updatedQueue = prefix + freshUpcoming
+        val needsSingle = singleSourceMode ||
+            updatedQueue.any { YouTubeMusicClient.extractVideoId(it.uri) != null }
+        if (!needsSingle && player.mediaItemCount >= keepCount) {
+            if (player.mediaItemCount > keepCount) {
+                player.removeMediaItems(keepCount, player.mediaItemCount)
+            }
+            player.addMediaItems(freshUpcoming.map { it.toMediaItem() })
+        }
+        singleSourceMode = needsSingle
+        _state.update { it.copy(queue = updatedQueue) }
+    }
+
+    /**
+     * Agrega más sugerencias del mismo estilo al final de la cola actual sin interrumpir audio.
+     */
+    fun appendSuggestions(suggestions: List<SongEntity>) {
+        if (suggestions.isEmpty()) return
+        val st = _state.value
+        val existingIds = st.queue.mapTo(mutableSetOf()) { it.id }
+        val toAdd = suggestions
+            .filter { it.id !in existingIds }
+            .distinctBy { it.id }
+        if (toAdd.isEmpty()) return
+
+        val needsSingle = singleSourceMode ||
+            toAdd.any { YouTubeMusicClient.extractVideoId(it.uri) != null }
+        if (!needsSingle) {
+            player.addMediaItems(toAdd.map { it.toMediaItem() })
+        }
+        singleSourceMode = needsSingle
+        _state.update { it.copy(queue = it.queue + toAdd) }
     }
 
     fun removeFromQueue(index: Int) {
@@ -508,7 +566,22 @@ class PlaybackController(
         if (player.isPlaying) {
             player.pause()
         } else {
+            KalinPlaybackService.ensureStarted(appContext)
             player.play()
+        }
+    }
+
+    fun pauseIfPlaying() {
+        val st = _state.value
+        val currentYtId = st.currentSong?.let { YouTubeMusicClient.extractVideoId(it.uri) }
+        if (currentYtId != null && isUsingYouTubeEmbed) {
+            if (ytIsPlaying || st.isResolvingStream) {
+                youTubePlayer.pause()
+            }
+            return
+        }
+        if (player.isPlaying || player.playWhenReady) {
+            player.pause()
         }
     }
 

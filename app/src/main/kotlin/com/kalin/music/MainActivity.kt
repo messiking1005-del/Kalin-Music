@@ -1,13 +1,20 @@
 package com.kalin.music
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -128,6 +135,23 @@ private fun KalinRoot(viewModel: KalinViewModel) {
 
     val snackbarHostState = remember { SnackbarHostState() }
 
+    // Permiso de notificación (Android 13+) para mostrar controles y mantener viva la música en segundo plano
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = {},
+    )
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
     // Aplicar preferencia de mantener pantalla encendida
     DisposableEffect(activity, settings.keepScreenOn) {
         if (settings.keepScreenOn) {
@@ -168,6 +192,7 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                 // Reproductor oficial YouTube IFrame API (activo en segundo plano sin alterar la interfaz)
                 AndroidView(
                     factory = { ctx -> viewModel.playbackController.attachYouTubeWebView(ctx) },
+                    onRelease = { wv -> (wv.parent as? ViewGroup)?.removeView(wv) },
                     modifier = Modifier
                         .size(240.dp)
                         .alpha(0.01f),

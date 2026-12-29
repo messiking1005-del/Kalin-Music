@@ -98,8 +98,55 @@ class YouTubeEmbedPlayer(
     private var pendingAutoPlay: Boolean = false
     private var currentSpeed: Float = 1.0f
     private var lastKnownPlaying = false
+    private var keepAliveInBackground = false
     private var activeSessionToken: Int = 0
     private var timeoutJob: Job? = null
+
+    /**
+     * WebView especializado para audio en segundo plano: mientras haya música reproduciéndose
+     * o cargando dentro del servicio foreground `mediaPlayback`, evita que Chromium congele
+     * el motor HTML5 y los temporizadores al salir de la app o abrir un juego.
+     */
+    private class BackgroundAudioWebView(context: Context) : WebView(context) {
+        @Volatile
+        var keepAlive: Boolean = false
+
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            if (keepAlive && visibility != View.VISIBLE) {
+                super.onWindowVisibilityChanged(View.VISIBLE)
+            } else {
+                super.onWindowVisibilityChanged(visibility)
+            }
+        }
+
+        override fun onVisibilityChanged(changedView: View, visibility: Int) {
+            if (keepAlive && visibility != View.VISIBLE) {
+                super.onVisibilityChanged(changedView, View.VISIBLE)
+            } else {
+                super.onVisibilityChanged(changedView, visibility)
+            }
+        }
+
+        override fun onPause() {
+            if (!keepAlive) {
+                super.onPause()
+            }
+        }
+    }
+
+    fun setBackgroundKeepAlive(enabled: Boolean) {
+        keepAliveInBackground = enabled
+        val wv = webView ?: return
+        (wv as? BackgroundAudioWebView)?.keepAlive = enabled
+        if (enabled) {
+            mainHandler.post {
+                if (!released) {
+                    wv.onResume()
+                    wv.resumeTimers()
+                }
+            }
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     fun attachWebView(context: Context): WebView {
@@ -109,7 +156,8 @@ class YouTubeEmbedPlayer(
             return existing
         }
 
-        val wv = WebView(context.applicationContext).apply {
+        val wv = BackgroundAudioWebView(context.applicationContext).apply {
+            keepAlive = keepAliveInBackground
             setBackgroundColor(Color.TRANSPARENT)
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
             isVerticalScrollBarEnabled = false
@@ -235,6 +283,7 @@ class YouTubeEmbedPlayer(
         pendingSpeed = currentSpeed
         pendingAutoPlay = true
         lastKnownPlaying = false
+        setBackgroundKeepAlive(true)
 
         callbacks.onPlaybackState(videoId, isPlaying = false, isBuffering = true)
         startLoadTimeout(videoId, token)
@@ -265,6 +314,7 @@ class YouTubeEmbedPlayer(
             loadAndPlay(vid, currentSpeed)
             return
         }
+        setBackgroundKeepAlive(true)
         wv.onResume()
         wv.resumeTimers()
         activeSessionToken++
@@ -275,6 +325,7 @@ class YouTubeEmbedPlayer(
     fun pause() {
         timeoutJob?.cancel()
         lastKnownPlaying = false
+        setBackgroundKeepAlive(false)
         val wv = webView ?: return
         if (apiReady) {
             evalJs(wv, "window.kalinYT && window.kalinYT.pause();")
@@ -303,6 +354,7 @@ class YouTubeEmbedPlayer(
         pendingVideoId = null
         pendingAutoPlay = false
         lastKnownPlaying = false
+        setBackgroundKeepAlive(false)
         val wv = webView ?: return
         if (apiReady) {
             evalJs(wv, "window.kalinYT && window.kalinYT.stop();")
@@ -372,6 +424,7 @@ class YouTubeEmbedPlayer(
         pendingAutoPlay = false
         pendingVideoId = null
         lastKnownPlaying = false
+        setBackgroundKeepAlive(false)
         callbacks.onPlaybackState(videoId, isPlaying = false, isBuffering = false)
         callbacks.onError(videoId, message)
     }
@@ -400,15 +453,18 @@ class YouTubeEmbedPlayer(
                     1 -> { // YT.PlayerState.PLAYING
                         timeoutJob?.cancel()
                         lastKnownPlaying = true
+                        setBackgroundKeepAlive(true)
                         callbacks.onPlaybackState(vid, isPlaying = true, isBuffering = false)
                     }
                     2 -> { // YT.PlayerState.PAUSED
                         timeoutJob?.cancel()
                         lastKnownPlaying = false
+                        setBackgroundKeepAlive(false)
                         callbacks.onPlaybackState(vid, isPlaying = false, isBuffering = false)
                     }
                     3 -> { // YT.PlayerState.BUFFERING
                         lastKnownPlaying = false
+                        setBackgroundKeepAlive(true)
                         callbacks.onPlaybackState(vid, isPlaying = false, isBuffering = true)
                     }
                     0 -> { // YT.PlayerState.ENDED

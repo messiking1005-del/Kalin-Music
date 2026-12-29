@@ -25,6 +25,7 @@ object YouTubeMusicClient {
 
     const val URI_SCHEME = "ytmusic://"
     private const val SEARCH_URL = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false"
+    private const val NEXT_URL = "https://music.youtube.com/youtubei/v1/next?prettyPrint=false"
     private const val SONGS_FILTER_PARAMS = "EgWKAQIIAWoKEAMQBBAJEAoQBQ=="
     private const val WEB_USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
@@ -77,21 +78,169 @@ object YouTubeMusicClient {
             searchSongs(q, limit = limit)
         }
 
+    /**
+     * Obtiene sugerencias de reproducción automática del mismo género / estilo y artistas
+     * relacionados usando la estación Radio oficial de YouTube Music (`RDAMVM<videoId>`).
+     * Si el panel devuelve pocas pistas, complementa con una búsqueda de artistas similares.
+     */
+    suspend fun fetchRelatedRadioSongs(
+        videoId: String,
+        artist: String,
+        title: String,
+        excludeIds: Set<String> = emptySet(),
+        limit: Int = 20,
+    ): Result<List<SongEntity>> = withContext(Dispatchers.IO) {
+        val cleanVideoId = videoId.trim()
+        if (cleanVideoId.isEmpty()) return@withContext Result.success(emptyList())
+        val cleanArtist = artist.trim()
+            .takeIf { it.isNotEmpty() && !it.equals("Artista de YouTube", ignoreCase = true) }
+            .orEmpty()
+        val genreLabel = if (cleanArtist.isNotEmpty()) "Similar a $cleanArtist" else "Radio similar"
+        val blockedIds = excludeIds + "yt_$cleanVideoId"
+
+        runCatching {
+            val radioMerged = LinkedHashMap<String, SongEntity>()
+            val seenKeys = mutableSetOf<String>()
+            val seedTitleKey = title.trim().lowercase()
+
+            fun addIfUnique(song: SongEntity, label: String = genreLabel) {
+                if (radioMerged.size >= limit) return
+                if (song.id in blockedIds || song.id == "yt_$cleanVideoId") return
+                val dedupeKey = "${song.title.trim().lowercase()}|${song.artist.trim().lowercase()}"
+                if (seedTitleKey.isNotEmpty() &&
+                    song.title.trim().lowercase() == seedTitleKey &&
+                    (cleanArtist.isEmpty() || song.artist.equals(cleanArtist, ignoreCase = true))
+                ) {
+                    return
+                }
+                if (!seenKeys.add(dedupeKey)) return
+                radioMerged.putIfAbsent(song.id, song.copy(genre = label))
+            }
+
+            runCatching {
+                performNextRadio(
+                    videoId = cleanVideoId,
+                    genreLabel = genreLabel,
+                    limit = limit + 6,
+                )
+            }.getOrNull()?.forEach { addIfUnique(it) }
+
+            if (radioMerged.size < 5) {
+                val fallbackQueries = buildList {
+                    if (cleanArtist.isNotEmpty()) {
+                        add("$cleanArtist canciones similares")
+                        add(cleanArtist)
+                    } else if (title.isNotBlank()) {
+                        add("${title.trim()} similares")
+                    }
+                }
+                for (q in fallbackQueries) {
+                    if (radioMerged.size >= limit) break
+                    val found = runCatching {
+                        performSearch(q, useSongsFilter = true, limit = limit)
+                    }.getOrNull().orEmpty()
+                    found.forEach { addIfUnique(it) }
+                }
+            }
+
+            radioMerged.values.toList()
+        }
+    }
+
+    private fun buildWebRemixClient(): JsonObject = JsonObject(
+        mapOf(
+            "clientName" to JsonPrimitive("WEB_REMIX"),
+            "clientVersion" to JsonPrimitive("1.20250317.01.00"),
+            "hl" to JsonPrimitive("es-419"),
+            "gl" to JsonPrimitive("MX"),
+        )
+    )
+
+    private fun performNextRadio(
+        videoId: String,
+        genreLabel: String,
+        limit: Int,
+    ): List<SongEntity> {
+        val body = JsonObject(
+            mapOf(
+                "context" to JsonObject(mapOf("client" to buildWebRemixClient())),
+                "videoId" to JsonPrimitive(videoId),
+                "playlistId" to JsonPrimitive("RDAMVM$videoId"),
+                "isAudioOnly" to JsonPrimitive(true),
+                "enablePersistentPlaylistPanel" to JsonPrimitive(true),
+                "tunerSettingValue" to JsonPrimitive("AUTOMIX_SETTING_NORMAL"),
+            )
+        )
+        val responseBody = postJson(
+            url = NEXT_URL,
+            payload = body.toString(),
+            userAgent = WEB_USER_AGENT,
+            origin = "https://music.youtube.com",
+        )
+        val root = json.parseToJsonElement(responseBody)
+        val results = LinkedHashMap<String, SongEntity>()
+
+        fun walk(el: JsonElement) {
+            if (results.size >= limit) return
+            when (el) {
+                is JsonObject -> {
+                    el["playlistPanelVideoRenderer"]?.jsonObjectOrNull()?.let { item ->
+                        parsePanelVideoItem(item, genreLabel)?.let { song ->
+                            if (results.size < limit) results.putIfAbsent(song.id, song)
+                        }
+                    }
+                    el.values.forEach { walk(it) }
+                }
+                is JsonArray -> el.forEach { walk(it) }
+                else -> Unit
+            }
+        }
+        walk(root)
+        return results.values.toList()
+    }
+
+    private fun parsePanelVideoItem(item: JsonObject, genreLabel: String): SongEntity? {
+        val videoId = item.stringAt("videoId")
+            ?: item["navigationEndpoint"]?.jsonObjectOrNull()
+                ?.get("watchEndpoint")?.jsonObjectOrNull()
+                ?.stringAt("videoId")
+            ?: return null
+        if (videoId.length < 6) return null
+
+        val title = item["title"]?.jsonObjectOrNull()?.let {
+            it.runsText().ifBlank { it.stringAt("simpleText").orEmpty() }
+        }.orEmpty()
+        if (title.isBlank()) return null
+
+        val bylineRuns = item["shortBylineText"]?.jsonObjectOrNull()?.runsList()
+            ?.takeIf { it.isNotEmpty() }
+            ?: item["longBylineText"]?.jsonObjectOrNull()?.runsList().orEmpty()
+        val lengthText = item["lengthText"]?.jsonObjectOrNull()?.let {
+            it.stringAt("simpleText") ?: it.runsText()
+        }.orEmpty()
+
+        val meta = parseSubtitleParts(
+            if (lengthText.isNotBlank()) bylineRuns + lengthText else bylineRuns
+        )
+        val art = extractThumbnailFromSimpleList(item["thumbnail"]?.jsonObjectOrNull())
+        return buildSongEntity(
+            videoId = videoId,
+            title = title,
+            artist = meta.artist,
+            album = meta.album,
+            durationMs = meta.durationMs,
+            artworkUri = art,
+            genreLabel = genreLabel,
+        )
+    }
+
     private fun performSearch(
         query: String,
         useSongsFilter: Boolean,
         limit: Int,
     ): List<SongEntity> {
-        val client = JsonObject(
-            mapOf(
-                "clientName" to JsonPrimitive("WEB_REMIX"),
-                "clientVersion" to JsonPrimitive("1.20250317.01.00"),
-                "hl" to JsonPrimitive("es-419"),
-                "gl" to JsonPrimitive("MX"),
-            )
-        )
         val bodyMap = mutableMapOf<String, JsonElement>(
-            "context" to JsonObject(mapOf("client" to client)),
+            "context" to JsonObject(mapOf("client" to buildWebRemixClient())),
             "query" to JsonPrimitive(query),
         )
         if (useSongsFilter) {
@@ -233,11 +382,14 @@ object YouTubeMusicClient {
     }
 
     private fun extractBestThumb(thumbContainer: JsonObject?): String? {
-        val list = thumbContainer
+        val thumbObj = thumbContainer
             ?.get("musicThumbnailRenderer")?.jsonObjectOrNull()
             ?.get("thumbnail")?.jsonObjectOrNull()
-            ?.get("thumbnails")?.jsonArrayOrNull()
-            ?: return null
+        return extractThumbnailFromSimpleList(thumbObj)
+    }
+
+    private fun extractThumbnailFromSimpleList(thumbObj: JsonObject?): String? {
+        val list = thumbObj?.get("thumbnails")?.jsonArrayOrNull() ?: return null
         val url = list.mapNotNull { it.jsonObjectOrNull()?.stringAt("url") }
             .lastOrNull() ?: return null
         return if (url.contains("googleusercontent.com") && googleThumbSizeRegex.containsMatchIn(url)) {
@@ -254,6 +406,7 @@ object YouTubeMusicClient {
         album: String,
         durationMs: Long,
         artworkUri: String?,
+        genreLabel: String = "YouTube Music",
     ): SongEntity {
         val accent = aquaPalette[abs(videoId.hashCode()) % aquaPalette.size]
         return SongEntity(
@@ -264,7 +417,7 @@ object YouTubeMusicClient {
             durationMs = durationMs.coerceAtLeast(0L),
             uri = "$URI_SCHEME$videoId",
             artworkUri = artworkUri,
-            genre = "YouTube Music",
+            genre = genreLabel,
             formatLabel = "YT",
             sampleRateHz = 44100,
             bitrateKbps = 0,

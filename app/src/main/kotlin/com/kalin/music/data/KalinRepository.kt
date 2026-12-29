@@ -16,6 +16,7 @@ import com.kalin.music.data.prefs.AppPreferences
 import com.kalin.music.data.prefs.UserSettings
 import com.kalin.music.data.scanner.LocalMusicScanner
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import java.util.UUID
 
 class KalinRepository(private val context: Context) {
@@ -219,6 +220,38 @@ class KalinRepository(private val context: Context) {
         if (yt.isSuccess && !yt.getOrNull().isNullOrEmpty()) return yt
         val audius = com.kalin.music.data.online.AudiusClient.searchTracks(query)
         return if (audius.isSuccess && !audius.getOrNull().isNullOrEmpty()) audius else yt
+    }
+
+    suspend fun fetchRelatedSongs(
+        song: SongEntity,
+        excludeIds: Set<String> = emptySet(),
+        limit: Int = 20,
+    ): Result<List<SongEntity>> {
+        val ytVideoId = com.kalin.music.data.online.YouTubeMusicClient.extractVideoId(song.uri)
+        if (ytVideoId != null) {
+            return com.kalin.music.data.online.YouTubeMusicClient.fetchRelatedRadioSongs(
+                videoId = ytVideoId,
+                artist = song.artist,
+                title = song.title,
+                excludeIds = excludeIds,
+                limit = limit,
+            )
+        }
+        return runCatching {
+            val pool = allSongs.first().filter { it.id != song.id && it.id !in excludeIds }
+            val sameArtist = pool.filter { it.artist.equals(song.artist, ignoreCase = true) }
+            val genericGenres = setOf("youtube music", "unknown", "audio local", "")
+            val seedGenre = song.genre.trim().lowercase()
+            val sameGenre = if (seedGenre !in genericGenres) {
+                pool.filter {
+                    it.id !in sameArtist.map { s -> s.id }.toSet() &&
+                        it.genre.trim().equals(seedGenre, ignoreCase = true)
+                }
+            } else {
+                emptyList()
+            }
+            (sameArtist + sameGenre).take(limit)
+        }
     }
 
     suspend fun ensureSongSaved(song: SongEntity) {

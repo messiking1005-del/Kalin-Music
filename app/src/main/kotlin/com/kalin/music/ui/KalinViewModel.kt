@@ -12,6 +12,7 @@ import com.kalin.music.data.db.SearchHistoryEntity
 import com.kalin.music.data.db.SongEntity
 import com.kalin.music.data.db.SortOption
 import com.kalin.music.data.db.ThemeMode
+import com.kalin.music.data.online.YouTubeMusicClient
 import com.kalin.music.data.prefs.UserSettings
 import com.kalin.music.playback.AudioFxState
 import com.kalin.music.playback.PlaybackUiState
@@ -118,6 +119,15 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
     private val autoFetchedLyricsIds = mutableSetOf<String>()
     private var onlineSearchJob: Job? = null
 
+    // Same-genre radio session anchored to the song the user searched/selected
+    private var radioSeedSong: SongEntity? = null
+    private var radioActive = false
+    private var radioExhausted = false
+    private var radioExtendAttemptedForQueueSize = -1
+    private var radioJob: Job? = null
+    private var radioExtendJob: Job? = null
+    private val radioSeenIds = mutableSetOf<String>()
+
     val currentLyrics: StateFlow<LyricsEntity?> = playbackState
         .flatMapLatest { st ->
             val songId = st.currentSong?.id
@@ -157,7 +167,7 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            // Auto-fetch synced lyrics when track changes if enabled
+            // Auto-fetch synced lyrics when track changes if enabled + extend active genre radio
             launch {
                 var lastId: String? = null
                 playbackState.collect { st ->
@@ -168,6 +178,7 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
                             autoFetchLyricsQuietly(song)
                         }
                     }
+                    maybeExtendRadioQueue(st)
                 }
             }
         }
@@ -287,7 +298,117 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
             // Ensure online streamed tracks exist in Room before updating play count / likes / lyrics
             repository.ensureSongSaved(song)
         }
+        val isYt = YouTubeMusicClient.extractVideoId(song.uri) != null
+        val isSameQueueTap = (queue === playbackState.value.queue)
+        val shouldStartRadio = !isSameQueueTap && (
+            queue === _onlineSearchResults.value ||
+                queue === _onlineTrending.value ||
+                (queue === recentSongs.value && isYt) ||
+                (queue === allSongs.value && isYt) ||
+                (queue.size <= 1 && isYt)
+            )
+
+        if (shouldStartRadio) {
+            startGenreRadioSession(song)
+            return
+        }
+
+        if (!isSameQueueTap) {
+            // Explicit playlist, album, liked list, or local library list — do not hijack queue
+            stopGenreRadioSession()
+        }
         playbackController.playSong(song, queue)
+    }
+
+    private fun startGenreRadioSession(seed: SongEntity) {
+        radioJob?.cancel()
+        radioExtendJob?.cancel()
+        radioSeedSong = seed
+        radioActive = true
+        radioExhausted = false
+        radioExtendAttemptedForQueueSize = -1
+        radioSeenIds.clear()
+        radioSeenIds.add(seed.id)
+
+        // Start playback immediately with the selected song while suggestions load
+        playbackController.playSong(seed, listOf(seed))
+
+        radioJob = viewModelScope.launch {
+            val result = repository.fetchRelatedSongs(
+                song = seed,
+                excludeIds = radioSeenIds.toSet(),
+                limit = 20,
+            )
+            if (!radioActive || radioSeedSong?.id != seed.id) return@launch
+            result.onSuccess { tracks ->
+                if (tracks.isEmpty()) {
+                    radioExhausted = true
+                    return@onSuccess
+                }
+                val savedMap = allSongs.value.associateBy { it.id }
+                val merged = tracks.map { t ->
+                    savedMap[t.id]?.copy(genre = t.genre) ?: t
+                }
+                radioSeenIds.addAll(merged.map { it.id })
+                radioExtendAttemptedForQueueSize = -1
+                playbackController.replaceUpcomingWithSuggestions(seed.id, merged)
+                val cleanArtist = seed.artist.trim()
+                val label = if (cleanArtist.isNotEmpty() && !cleanArtist.equals("Artista de YouTube", ignoreCase = true)) {
+                    "Siguientes canciones similares a $cleanArtist"
+                } else {
+                    "Siguientes sugerencias del mismo estilo"
+                }
+                _snackbarMessage.tryEmit(label)
+            }.onFailure {
+                radioExhausted = true
+            }
+        }
+    }
+
+    private fun maybeExtendRadioQueue(st: PlaybackUiState) {
+        val seed = radioSeedSong ?: return
+        if (!radioActive || radioExhausted || radioExtendJob?.isActive == true || radioJob?.isActive == true) return
+        if (st.queue.size <= 1) return
+        val nearEndThreshold = (st.queue.lastIndex - 2).coerceAtLeast(0)
+        if (st.currentIndex < nearEndThreshold) return
+        if (st.queue.size == radioExtendAttemptedForQueueSize) return
+
+        radioExtendAttemptedForQueueSize = st.queue.size
+        val exclude = radioSeenIds.toSet() + st.queue.map { it.id }
+        radioExtendJob = viewModelScope.launch {
+            val result = repository.fetchRelatedSongs(
+                song = seed,
+                excludeIds = exclude,
+                limit = 15,
+            )
+            if (!radioActive || radioSeedSong?.id != seed.id) return@launch
+            result.onSuccess { tracks ->
+                if (tracks.isEmpty()) {
+                    radioExhausted = true
+                    return@onSuccess
+                }
+                val savedMap = allSongs.value.associateBy { it.id }
+                val merged = tracks.map { t ->
+                    savedMap[t.id]?.copy(genre = t.genre) ?: t
+                }
+                radioSeenIds.addAll(merged.map { it.id })
+                playbackController.appendSuggestions(merged)
+            }.onFailure {
+                radioExhausted = true
+            }
+        }
+    }
+
+    private fun stopGenreRadioSession() {
+        radioJob?.cancel()
+        radioExtendJob?.cancel()
+        radioJob = null
+        radioExtendJob = null
+        radioActive = false
+        radioExhausted = false
+        radioExtendAttemptedForQueueSize = -1
+        radioSeedSong = null
+        radioSeenIds.clear()
     }
 
     fun playAll(songs: List<SongEntity>, shuffle: Boolean = false) {
