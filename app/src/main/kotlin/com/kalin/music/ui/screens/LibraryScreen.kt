@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
@@ -103,6 +104,7 @@ fun LibraryScreen(
     onPlayNext: (SongEntity) -> Unit,
     onAddToPlaylist: (SongEntity) -> Unit,
     onCreatePlaylistClick: () -> Unit,
+    onImportPlaylistClick: () -> Unit,
     onOpenPlaylist: (String) -> Unit,
     contentBottomPadding: Dp,
 ) {
@@ -181,6 +183,14 @@ fun LibraryScreen(
                         glowRadius = 10f,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AnimatedGlassCircleButton(
+                            icon = Icons.Rounded.CloudDownload,
+                            contentDescription = "Importar playlist",
+                            onClick = onImportPlaylistClick,
+                            sizeDp = 42.dp,
+                            iconSizeDp = 21.dp,
+                            modifier = Modifier.testTag("library_import_playlist_button"),
+                        )
                         AnimatedGlassCircleButton(
                             icon = Icons.Rounded.Add,
                             contentDescription = "Crear playlist",
@@ -342,6 +352,50 @@ fun LibraryScreen(
             }
 
             LibraryFilter.PLAYLISTS -> {
+                item {
+                    val importShape = RoundedCornerShape(18.dp)
+                    Surface(
+                        shape = importShape,
+                        color = FrostedGlass,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .animatedLiquidGlassBorder(importShape, widthDp = 1.2.dp, durationSec = 5.0f, alphaScale = 0.95f)
+                            .clip(importShape)
+                            .clickable(onClick = onImportPlaylistClick)
+                            .testTag("library_import_playlist_card"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudDownload,
+                                contentDescription = null,
+                                tint = NeonAqua,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Importar playlist",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                )
+                                Text(
+                                    text = "YouTube, Spotify y Apple Music",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFD4E2EE),
+                                )
+                            }
+                            Text(
+                                text = "Importar",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = NeonAqua,
+                            )
+                        }
+                    }
+                }
                 if (playlists.isEmpty()) {
                     item {
                         Box(modifier = Modifier.padding(20.dp)) {

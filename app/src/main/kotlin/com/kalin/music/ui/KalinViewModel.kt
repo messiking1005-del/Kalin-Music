@@ -11,6 +11,7 @@ import com.kalin.music.data.db.PlaylistWithSongs
 import com.kalin.music.data.db.SearchHistoryEntity
 import com.kalin.music.data.db.SongEntity
 import com.kalin.music.data.db.SortOption
+import com.kalin.music.data.DownloadActionResult
 import com.kalin.music.data.db.ThemeMode
 import com.kalin.music.data.online.YouTubeChannelInfo
 import com.kalin.music.data.online.YouTubeMusicClient
@@ -123,6 +124,26 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
     private val _samplesSizeBytes = MutableStateFlow(0L)
     val samplesSizeBytes: StateFlow<Long> = _samplesSizeBytes.asStateFlow()
 
+    private val _isImportingPlaylist = MutableStateFlow(false)
+    val isImportingPlaylist: StateFlow<Boolean> = _isImportingPlaylist.asStateFlow()
+
+    private val _importPlaylistStatus = MutableStateFlow<String?>(null)
+    val importPlaylistStatus: StateFlow<String?> = _importPlaylistStatus.asStateFlow()
+
+    private val _importPlaylistError = MutableStateFlow<String?>(null)
+    val importPlaylistError: StateFlow<String?> = _importPlaylistError.asStateFlow()
+
+    private val _dislikedSongIds = MutableStateFlow<Set<String>>(emptySet())
+    val dislikedSongIds: StateFlow<Set<String>> = _dislikedSongIds.asStateFlow()
+
+    private val _downloadedSongIds = MutableStateFlow<Set<String>>(emptySet())
+    val downloadedSongIds: StateFlow<Set<String>> = _downloadedSongIds.asStateFlow()
+
+    private val _isVideoMode = MutableStateFlow(false)
+    val isVideoMode: StateFlow<Boolean> = _isVideoMode.asStateFlow()
+
+    private var originalSongBeforeVideo: SongEntity? = null
+
     private val _snackbarMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbarMessage: SharedFlow<String> = _snackbarMessage.asSharedFlow()
 
@@ -149,6 +170,8 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.initializeLibraryIfNeeded()
             _samplesSizeBytes.value = repository.getSamplesDiskBytes()
+            _dislikedSongIds.value = repository.getDislikedSongIds()
+            _downloadedSongIds.value = repository.getDownloadedSongIds()
             val saved = repository.userSettings.first()
             fxEngine.updateState(
                 enabled = saved.eqEnabled,
@@ -367,7 +390,7 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
         radioJob = viewModelScope.launch {
             val result = repository.fetchRelatedSongs(
                 song = seed,
-                excludeIds = radioSeenIds.toSet(),
+                excludeIds = radioSeenIds.toSet() + _dislikedSongIds.value,
                 limit = 20,
             )
             if (!radioActive || radioSeedSong?.id != seed.id) return@launch
@@ -405,7 +428,7 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
         if (st.queue.size == radioExtendAttemptedForQueueSize) return
 
         radioExtendAttemptedForQueueSize = st.queue.size
-        val exclude = radioSeenIds.toSet() + st.queue.map { it.id }
+        val exclude = radioSeenIds.toSet() + _dislikedSongIds.value + st.queue.map { it.id }
         radioExtendJob = viewModelScope.launch {
             val result = repository.fetchRelatedSongs(
                 song = seed,
@@ -454,6 +477,166 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
         }
         playbackController.playNextInQueue(song)
         _snackbarMessage.tryEmit("\"${song.title}\" agregada como siguiente")
+    }
+
+    fun addToEndOfQueue(song: SongEntity) {
+        viewModelScope.launch {
+            repository.ensureSongSaved(song)
+        }
+        playbackController.addToEndOfQueue(song)
+        _snackbarMessage.tryEmit("\"${song.title}\" agregada al final de la cola")
+    }
+
+    fun startRadioForSong(song: SongEntity) {
+        viewModelScope.launch {
+            repository.ensureSongSaved(song)
+        }
+        startGenreRadioSession(song)
+    }
+
+    fun dislikeSong(song: SongEntity) {
+        viewModelScope.launch {
+            val updated = repository.setSongDisliked(song.id, true)
+            _dislikedSongIds.value = updated
+            if (song.liked) {
+                repository.ensureSongSaved(song)
+                repository.toggleLike(song.id, currentlyLiked = true)
+            }
+            if (playbackState.value.currentSong?.id == song.id && playbackState.value.queue.size > 1) {
+                playbackController.skipNext()
+            }
+            _snackbarMessage.emit("No volveremos a sugerir \"${song.title}\"")
+        }
+    }
+
+    fun toggleVideoMode(song: SongEntity) {
+        if (_isVideoMode.value) {
+            _isVideoMode.value = false
+            return
+        }
+        if (YouTubeMusicClient.extractVideoId(song.uri) != null) {
+            originalSongBeforeVideo = song
+            _isVideoMode.value = true
+            _snackbarMessage.tryEmit("Mostrando video oficial de YouTube")
+            return
+        }
+        // Si es pista local/Audius, buscamos su video oficial en YouTube Music
+        viewModelScope.launch {
+            _snackbarMessage.emit("Buscando video oficial...")
+            val res = repository.searchOnlineTracks("${song.title} ${song.artist} video oficial")
+            val match = res.getOrNull()?.firstOrNull { YouTubeMusicClient.extractVideoId(it.uri) != null }
+            if (match != null) {
+                originalSongBeforeVideo = song
+                repository.ensureSongSaved(match)
+                playbackController.replaceCurrentSongVersion(match)
+                _isVideoMode.value = true
+            } else {
+                _snackbarMessage.emit("No se encontró video oficial para esta canción.")
+            }
+        }
+    }
+
+    fun revertToOriginal(song: SongEntity) {
+        playbackController.setPlaybackSpeed(1.0f)
+        playbackController.setPlaybackPitch(1.0f)
+        _isVideoMode.value = false
+        val original = originalSongBeforeVideo
+        if (original != null && original.id != song.id) {
+            playbackController.replaceCurrentSongVersion(original)
+            originalSongBeforeVideo = null
+            _snackbarMessage.tryEmit("Revertido a la versión original")
+        } else {
+            _snackbarMessage.tryEmit("Audio restaurado a velocidad y tono originales (1.0x)")
+        }
+    }
+
+    fun downloadSong(song: SongEntity) {
+        viewModelScope.launch {
+            val res = repository.downloadTrackOrSaveOffline(song)
+            _downloadedSongIds.value = repository.getDownloadedSongIds()
+            res.onSuccess { outcome ->
+                when (outcome) {
+                    is DownloadActionResult.DownloadedAudio ->
+                        _snackbarMessage.emit("Descargada para escuchar sin conexión (${outcome.fileSizeKb} KB)")
+                    is DownloadActionResult.AlreadyDownloaded ->
+                        _snackbarMessage.emit("Esta canción ya está disponible sin conexión.")
+                    is DownloadActionResult.SavedMetadataOnly ->
+                        _snackbarMessage.emit(outcome.reason)
+                }
+            }.onFailure { err ->
+                _snackbarMessage.emit(err.message ?: "No se pudo descargar esta canción.")
+            }
+        }
+    }
+
+    fun removeFromCache(song: SongEntity) {
+        viewModelScope.launch {
+            val count = repository.removeSongFromCache(song)
+            _downloadedSongIds.value = repository.getDownloadedSongIds()
+            _dislikedSongIds.value = repository.getDislikedSongIds()
+            autoFetchedLyricsIds.remove(song.id)
+            _snackbarMessage.emit(
+                if (count > 0) "Se quitó \"${song.title}\" de la caché."
+                else "\"${song.title}\" no tenía archivos guardados en caché."
+            )
+        }
+    }
+
+    fun setLyricsOffsetExact(song: SongEntity, offsetMs: Int) {
+        viewModelScope.launch {
+            repository.ensureSongSaved(song)
+            repository.updateLyricsOffset(song.id, offsetMs.coerceIn(-4000, 4000))
+        }
+    }
+
+    fun clearImportPlaylistError() {
+        _importPlaylistError.value = null
+    }
+
+    fun importPlaylistFromUrl(url: String, onImported: (String) -> Unit) {
+        if (_isImportingPlaylist.value) return
+        viewModelScope.launch {
+            _isImportingPlaylist.value = true
+            _importPlaylistError.value = null
+            _importPlaylistStatus.value = "Conectando con el enlace..."
+            val res = repository.importPlaylistFromUrl(url) { status ->
+                _importPlaylistStatus.value = status
+            }
+            _isImportingPlaylist.value = false
+            res.onSuccess { (playlistId, imported) ->
+                _importPlaylistStatus.value = null
+                val note = if (imported.unmatchedCount > 0) {
+                    " (${imported.unmatchedCount} sin coincidencia)"
+                } else ""
+                _snackbarMessage.emit(
+                    "Playlist \"${imported.title}\" importada con ${imported.songs.size} canciones$note"
+                )
+                onImported(playlistId)
+            }.onFailure { err ->
+                _importPlaylistStatus.value = null
+                _importPlaylistError.value = err.message ?: "No se pudo importar la playlist."
+            }
+        }
+    }
+
+    fun buildDiagnosticLog(): String {
+        val st = playbackState.value
+        val song = st.currentSong
+        return buildString {
+            appendLine("=== Kalin Music 503 — Registro de reproducción ===")
+            appendLine("Canción: ${song?.title ?: "Ninguna"}")
+            appendLine("Artista: ${song?.artist ?: "-"}")
+            appendLine("Álbum: ${song?.album ?: "-"}")
+            appendLine("ID: ${song?.id ?: "-"}")
+            appendLine("URI: ${song?.uri ?: "-"}")
+            appendLine("Estado: isPlaying=${st.isPlaying}, buffering=${st.isResolvingStream}, videoMode=${_isVideoMode.value}")
+            appendLine("Posición: ${st.positionMs} ms / ${st.durationMs} ms")
+            appendLine("Velocidad/Tono: ${st.speed}x / ${st.pitch}x")
+            appendLine("Cola: ${st.queue.size} canciones (índice ${st.currentIndex})")
+            appendLine("Radio por género: activa=$radioActive, semilla=${radioSeedSong?.title ?: "-"}")
+            appendLine("Último error: ${st.errorMessage ?: "Ninguno"}")
+            appendLine("Transición: ${userSettings.value.transitionStyle.name}, Tema: ${userSettings.value.themeMode.name}")
+        }
     }
 
     fun toggleLike(song: SongEntity) {

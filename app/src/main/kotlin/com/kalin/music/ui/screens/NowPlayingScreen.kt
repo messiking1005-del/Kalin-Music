@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -59,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -81,6 +83,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -90,6 +93,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,6 +113,9 @@ import com.kalin.music.ui.components.LiquidGlassBackground
 import com.kalin.music.ui.components.LiquidGlassMode
 import com.kalin.music.ui.components.LocalAmbientClock
 import com.kalin.music.ui.components.LyricFlowCinematicPanel
+import com.kalin.music.ui.components.LyricsOffsetDialog
+import com.kalin.music.ui.components.SongActionsMenuDialog
+import com.kalin.music.ui.components.SongInfoDialog
 import com.kalin.music.ui.components.animatedLiquidGlassBorder
 import com.kalin.music.ui.components.clockAngleDeg
 import com.kalin.music.ui.components.clockPulse
@@ -144,6 +152,9 @@ fun NowPlayingScreen(
     lyricsFontSizeSp: Float,
     vinylModeDefault: Boolean,
     isFetchingLyrics: Boolean,
+    isVideoMode: Boolean,
+    isDownloaded: Boolean,
+    isDisliked: Boolean,
     onDismiss: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
@@ -152,21 +163,49 @@ fun NowPlayingScreen(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleLike: (SongEntity) -> Unit,
+    onDislikeSong: (SongEntity) -> Unit,
+    onShareSong: (SongEntity) -> Unit,
+    onRevertToOriginal: (SongEntity) -> Unit,
+    onToggleVideoMode: (SongEntity) -> Unit,
     onAddToPlaylist: (SongEntity) -> Unit,
+    onStartRadio: (SongEntity) -> Unit,
+    onPlayNext: (SongEntity) -> Unit,
+    onAddToQueue: (SongEntity) -> Unit,
+    onDownloadSong: (SongEntity) -> Unit,
+    onRemoveFromCache: (SongEntity) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
     onOpenEqualizer: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onFetchLyrics: (SongEntity) -> Unit,
     onAdjustLyricsOffset: (SongEntity, Int) -> Unit,
+    onSetLyricsOffsetExact: (SongEntity, Int) -> Unit,
+    onCopyLog: () -> Unit,
     onSetSpeed: (Float) -> Unit,
     onPlayQueueItem: (SongEntity) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
     onRemoveQueueItem: (Int) -> Unit,
+    onVideoSlotBoundsChanged: (Rect?) -> Unit,
 ) {
     val song = playback.currentSong ?: return
     var panelMode by remember { mutableStateOf(PlayerPanelMode.ARTWORK) }
     var vinylMode by remember(vinylModeDefault) { mutableStateOf(vinylModeDefault) }
     var isDraggingWave by remember { mutableStateOf(false) }
     var waveDragFraction by remember { mutableFloatStateOf(0f) }
+    var showActionsMenu by remember { mutableStateOf(false) }
+    var showSongInfo by remember { mutableStateOf(false) }
+    var showLyricsOffsetDialog by remember { mutableStateOf(false) }
+
+    // Si se activa el modo video, aseguramos que el panel esté mostrando el contenedor de portada/video
+    LaunchedEffect(isVideoMode) {
+        if (isVideoMode) panelMode = PlayerPanelMode.ARTWORK
+    }
+    DisposableEffect(isVideoMode, panelMode) {
+        if (!isVideoMode || panelMode != PlayerPanelMode.ARTWORK) {
+            onVideoSlotBoundsChanged(null)
+        }
+        onDispose { onVideoSlotBoundsChanged(null) }
+    }
 
     val clock = LocalAmbientClock.current
     var lyricsDarkAlpha by remember { mutableFloatStateOf(if (panelMode == PlayerPanelMode.LYRICS) 1f else 0f) }
@@ -288,6 +327,14 @@ fun NowPlayingScreen(
                         sizeDp = 40.dp,
                         iconSizeDp = 20.dp,
                     )
+                    AnimatedGlassCircleButton(
+                        icon = Icons.Rounded.MoreVert,
+                        contentDescription = "Más opciones de la canción",
+                        onClick = { showActionsMenu = true },
+                        sizeDp = 40.dp,
+                        iconSizeDp = 21.dp,
+                        modifier = Modifier.testTag("player_more_options_button"),
+                    )
                 }
             }
 
@@ -305,7 +352,8 @@ fun NowPlayingScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                val shape = if (vinylMode) CircleShape else RoundedCornerShape(26.dp)
+                                val effectiveVinyl = vinylMode && !isVideoMode
+                                val shape = if (effectiveVinyl) CircleShape else RoundedCornerShape(24.dp)
                                 // Halo ambiental sutil AQUA NOVA detrás de la portada
                                 Box(
                                     modifier = Modifier
@@ -334,8 +382,13 @@ fun NowPlayingScreen(
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(0.89f)
-                                        .aspectRatio(1f)
+                                        .fillMaxWidth(if (isVideoMode) 0.96f else 0.89f)
+                                        .aspectRatio(if (isVideoMode) 16f / 9f else 1f)
+                                        .onGloballyPositioned { coords ->
+                                            if (isVideoMode && panelMode == PlayerPanelMode.ARTWORK) {
+                                                onVideoSlotBoundsChanged(coords.boundsInRoot())
+                                            }
+                                        }
                                         .shadow(
                                             elevation = 24.dp,
                                             shape = shape,
@@ -344,27 +397,30 @@ fun NowPlayingScreen(
                                         )
                                         .clip(shape)
                                         .border(
-                                            width = if (vinylMode) 5.dp else 1.0.dp,
-                                            color = if (vinylMode) MidnightLyricsBase.copy(alpha = 0.85f) else FrostedBorder.copy(alpha = 0.48f),
+                                            width = if (effectiveVinyl) 5.dp else 1.0.dp,
+                                            color = if (isVideoMode) AquaCyan.copy(alpha = 0.7f)
+                                            else if (effectiveVinyl) MidnightLyricsBase.copy(alpha = 0.85f)
+                                            else FrostedBorder.copy(alpha = 0.48f),
                                             shape = shape,
                                         )
-                                        .clickable { vinylMode = !vinylMode },
+                                        .background(if (isVideoMode) Color(0xFF000519) else Color.Transparent)
+                                        .clickable { if (!isVideoMode) vinylMode = !vinylMode },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     ArtworkImage(
                                         artworkUri = song.artworkUri,
                                         contentDescription = song.title,
                                         accentHex = song.accentHex,
-                                        cornerRadius = if (vinylMode) 220.dp else 26.dp,
+                                        cornerRadius = if (effectiveVinyl) 220.dp else 24.dp,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .graphicsLayer {
-                                                rotationZ = if (vinylMode && playback.isPlaying) {
+                                                rotationZ = if (effectiveVinyl && playback.isPlaying) {
                                                     clockAngleDeg(clock.value, 12f)
                                                 } else 0f
                                             },
                                     )
-                                    if (vinylMode) {
+                                    if (effectiveVinyl) {
                                         Box(
                                             modifier = Modifier
                                                 .size(46.dp)
@@ -654,6 +710,49 @@ fun NowPlayingScreen(
             }
 
             Spacer(Modifier.height(14.dp))
+        }
+
+        if (showActionsMenu) {
+            SongActionsMenuDialog(
+                song = song,
+                isVideoMode = isVideoMode,
+                isDownloaded = isDownloaded,
+                isDisliked = isDisliked,
+                onDismiss = { showActionsMenu = false },
+                onToggleLike = { onToggleLike(song) },
+                onDislike = { onDislikeSong(song) },
+                onShare = { onShareSong(song) },
+                onRevertToOriginal = { onRevertToOriginal(song) },
+                onToggleVideoMode = { onToggleVideoMode(song) },
+                onAddToPlaylist = { onAddToPlaylist(song) },
+                onStartRadio = { onStartRadio(song) },
+                onPlayNext = { onPlayNext(song) },
+                onAddToQueue = { onAddToQueue(song) },
+                onDownload = { onDownloadSong(song) },
+                onRemoveFromCache = { onRemoveFromCache(song) },
+                onOpenAlbum = { onOpenAlbum(song.album) },
+                onOpenArtist = { onOpenArtist(song.artist) },
+                onShowSongInfo = { showSongInfo = true },
+                onOpenSleepTimer = onOpenSleepTimer,
+                onOpenLyricsOffset = { showLyricsOffsetDialog = true },
+                onCopyLog = onCopyLog,
+            )
+        }
+
+        if (showSongInfo) {
+            SongInfoDialog(
+                song = song,
+                lyrics = lyrics,
+                onDismiss = { showSongInfo = false },
+            )
+        }
+
+        if (showLyricsOffsetDialog) {
+            LyricsOffsetDialog(
+                currentOffsetMs = song.lyricsOffsetMs,
+                onSetOffsetMs = { ms -> onSetLyricsOffsetExact(song, ms) },
+                onDismiss = { showLyricsOffsetDialog = false },
+            )
         }
     }
 }

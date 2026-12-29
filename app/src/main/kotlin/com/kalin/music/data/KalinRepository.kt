@@ -15,14 +15,28 @@ import com.kalin.music.data.lyrics.LrclibClient
 import com.kalin.music.data.prefs.AppPreferences
 import com.kalin.music.data.prefs.UserSettings
 import com.kalin.music.data.scanner.LocalMusicScanner
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.UUID
+
+sealed class DownloadActionResult {
+    data class DownloadedAudio(val fileSizeKb: Long) : DownloadActionResult()
+    data class AlreadyDownloaded(val filePath: String) : DownloadActionResult()
+    data class SavedMetadataOnly(val reason: String) : DownloadActionResult()
+}
 
 class KalinRepository(private val context: Context) {
 
     private val dao = KalinDatabase.getInstance(context).kalinDao()
     private val prefs = AppPreferences(context)
+    private val metaPrefs = context.getSharedPreferences("kalin_song_meta", Context.MODE_PRIVATE)
+    private val downloadsDir: File
+        get() = File(context.filesDir, "downloads").apply { if (!exists()) mkdirs() }
 
     val allSongs: Flow<List<SongEntity>> = dao.observeAllSongs()
     val likedSongs: Flow<List<SongEntity>> = dao.observeLikedSongs()
@@ -256,6 +270,133 @@ class KalinRepository(private val context: Context) {
 
     suspend fun fetchCreatorChannel(): Result<com.kalin.music.data.online.YouTubeChannelInfo> =
         com.kalin.music.data.online.YouTubeChannelClient.fetchChannel()
+
+    suspend fun importPlaylistFromUrl(
+        rawUrl: String,
+        onProgress: (String) -> Unit,
+    ): Result<Pair<String, com.kalin.music.data.online.ImportedPlaylistResult>> {
+        val importRes = com.kalin.music.data.online.PlaylistImporter.importFromUrl(rawUrl, onProgress)
+        return importRes.map { imported ->
+            val id = "pl_${UUID.randomUUID().toString().take(8)}"
+            val accents = listOf(0xFF00C9C9L, 0xFFB000D8L, 0xFF159DEEL, 0xFF3CC1E7L)
+            val pick = kotlin.math.abs(imported.title.hashCode()) % accents.size
+            dao.upsertPlaylist(
+                PlaylistEntity(
+                    id = id,
+                    name = imported.title.trim().ifBlank { "Playlist importada" },
+                    description = imported.description.trim(),
+                    artworkUri = imported.artworkUrl
+                        ?: "android.resource://${context.packageName}/drawable/img_cover_midnight",
+                    accentHex = accents[pick],
+                )
+            )
+            dao.insertSongsIgnore(imported.songs)
+            val refs = imported.songs.mapIndexed { idx, song ->
+                PlaylistSongCrossRef(playlistId = id, songId = song.id, position = idx)
+            }
+            dao.insertPlaylistSongs(refs)
+            id to imported
+        }
+    }
+
+    fun getDislikedSongIds(): Set<String> =
+        metaPrefs.getStringSet("disliked_ids", emptySet())?.toSet().orEmpty()
+
+    fun setSongDisliked(songId: String, disliked: Boolean): Set<String> {
+        val next = getDislikedSongIds().toMutableSet()
+        if (disliked) next.add(songId) else next.remove(songId)
+        metaPrefs.edit().putStringSet("disliked_ids", next).apply()
+        return next
+    }
+
+    fun getDownloadedSongIds(): Set<String> {
+        val fromDisk = downloadsDir.listFiles()
+            ?.filter { it.isFile && it.length() > 0L }
+            ?.map { it.nameWithoutExtension }
+            ?.toSet()
+            .orEmpty()
+        val savedOffline = metaPrefs.getStringSet("offline_saved_ids", emptySet())?.toSet().orEmpty()
+        return fromDisk + savedOffline
+    }
+
+    private fun downloadFileFor(songId: String): File {
+        val safe = songId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        return File(downloadsDir, "$safe.mp3")
+    }
+
+    suspend fun downloadTrackOrSaveOffline(song: SongEntity): Result<DownloadActionResult> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                ensureSongSaved(song)
+                val ytId = com.kalin.music.data.online.YouTubeMusicClient.extractVideoId(song.uri)
+                if (ytId != null) {
+                    // YouTube no permite descargas directas de audio fuera de su app;
+                    // guardamos metadatos + letra sincronizada localmente y avisamos con honestidad.
+                    if (dao.getLyrics(song.id) == null) {
+                        runCatching { fetchOnlineLyrics(song) }
+                    }
+                    val saved = metaPrefs.getStringSet("offline_saved_ids", emptySet())?.toMutableSet()
+                        ?: mutableSetOf()
+                    saved.add(song.id)
+                    metaPrefs.edit().putStringSet("offline_saved_ids", saved).apply()
+                    return@runCatching DownloadActionResult.SavedMetadataOnly(
+                        "YouTube no permite descargar el audio fuera de su app. Se guardó la ficha y la letra en tu biblioteca."
+                    )
+                }
+
+                if (song.isBuiltInSample || song.uri.startsWith("content://") || song.uri.startsWith("file://")) {
+                    return@runCatching DownloadActionResult.AlreadyDownloaded(song.uri)
+                }
+
+                if (!song.uri.startsWith("http://") && !song.uri.startsWith("https://")) {
+                    return@runCatching DownloadActionResult.SavedMetadataOnly(
+                        "Esta fuente no admite descarga directa."
+                    )
+                }
+
+                val target = downloadFileFor(song.id)
+                if (target.exists() && target.length() > 1024L) {
+                    return@runCatching DownloadActionResult.AlreadyDownloaded(target.absolutePath)
+                }
+
+                val conn = (URL(song.uri).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 12000
+                    readTimeout = 30000
+                    instanceFollowRedirects = true
+                }
+                try {
+                    val code = conn.responseCode
+                    if (code !in 200..299) error("No se pudo descargar (HTTP $code)")
+                    conn.inputStream.use { input ->
+                        target.outputStream().use { output -> input.copyTo(output) }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+                dao.upsertSong(song.copy(uri = target.toURI().toString()))
+                DownloadActionResult.DownloadedAudio(target.length() / 1024L)
+            }
+        }
+
+    suspend fun removeSongFromCache(song: SongEntity): Int = withContext(Dispatchers.IO) {
+        var clearedItems = 0
+        val file = downloadFileFor(song.id)
+        if (file.exists() && file.delete()) clearedItems++
+        val saved = metaPrefs.getStringSet("offline_saved_ids", emptySet())?.toMutableSet()
+            ?: mutableSetOf()
+        if (saved.remove(song.id)) {
+            metaPrefs.edit().putStringSet("offline_saved_ids", saved).apply()
+            clearedItems++
+        }
+        val existingLyrics = dao.getLyrics(song.id)
+        if (existingLyrics != null) {
+            dao.deleteLyricsForSong(song.id)
+            clearedItems++
+        }
+        setSongDisliked(song.id, false)
+        clearedItems
+    }
 
     suspend fun ensureSongSaved(song: SongEntity) {
         if (dao.getSongById(song.id) == null) {

@@ -508,6 +508,34 @@ class PlaybackController(
         _state.update { it.copy(queue = it.queue + toAdd) }
     }
 
+    /** Agrega una canción al final de la cola actual sin interrumpir el audio. */
+    fun addToEndOfQueue(song: SongEntity) {
+        val st = _state.value
+        if (st.queue.isEmpty()) {
+            playSong(song, listOf(song))
+            return
+        }
+        if (st.queue.any { it.id == song.id }) return
+        val needsSingle = singleSourceMode || YouTubeMusicClient.extractVideoId(song.uri) != null
+        if (!needsSingle) {
+            player.addMediaItem(song.toMediaItem())
+        }
+        singleSourceMode = needsSingle
+        _state.update { it.copy(queue = it.queue + song) }
+    }
+
+    /** Reemplaza la canción en la posición actual (p. ej. al cambiar a video oficial o revertir al original). */
+    fun replaceCurrentSongVersion(targetSong: SongEntity) {
+        val st = _state.value
+        if (st.queue.isEmpty() || st.currentIndex !in st.queue.indices) {
+            playSong(targetSong, listOf(targetSong))
+            return
+        }
+        val updatedQueue = st.queue.toMutableList()
+        updatedQueue[st.currentIndex] = targetSong
+        playSong(targetSong, updatedQueue)
+    }
+
     fun removeFromQueue(index: Int) {
         val q = _state.value.queue.toMutableList()
         if (index !in q.indices || q.size <= 1) return

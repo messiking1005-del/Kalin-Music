@@ -114,6 +114,9 @@ interface KalinDao {
     @Query("DELETE FROM lyrics")
     suspend fun clearAllLyrics()
 
+    @Query("DELETE FROM lyrics WHERE songId = :songId")
+    suspend fun deleteLyricsForSong(songId: String)
+
     // Search history
     @Query("SELECT * FROM search_history ORDER BY searchedAt DESC LIMIT 12")
     fun observeSearchHistory(): Flow<List<SearchHistoryEntity>>

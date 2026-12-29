@@ -1,6 +1,9 @@
 package com.kalin.music
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,24 +54,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kalin.music.data.db.SongEntity
+import com.kalin.music.data.online.YouTubeMusicClient
 import com.kalin.music.ui.KalinViewModel
 import com.kalin.music.ui.components.AddToPlaylistDialog
 import com.kalin.music.ui.components.AnimatedAquaBackground
 import com.kalin.music.ui.components.FloatingMiniPlayer
 import com.kalin.music.ui.components.FloatingPillNavBar
 import com.kalin.music.ui.components.FullScreenPlayerTransition
+import com.kalin.music.ui.components.ImportPlaylistDialog
 import com.kalin.music.ui.components.LocalAmbientClock
 import com.kalin.music.ui.components.LocalGlowIntensity
 import com.kalin.music.ui.components.LocalTextOutlineEnabled
 import com.kalin.music.ui.components.PlaylistEditorDialog
 import com.kalin.music.ui.components.ScreenTransitionContainer
 import com.kalin.music.ui.components.SleepTimerDialog
+import kotlin.math.roundToInt
 import com.kalin.music.ui.components.TopTab
 import com.kalin.music.ui.components.animatedLiquidGlassBorder
 import com.kalin.music.ui.components.rememberAmbientClockState
@@ -128,14 +140,22 @@ private fun KalinRoot(viewModel: KalinViewModel) {
     val isScanning by viewModel.isScanningLocal.collectAsStateWithLifecycle()
     val isFetchingLyrics by viewModel.isFetchingLyrics.collectAsStateWithLifecycle()
     val samplesSizeBytes by viewModel.samplesSizeBytes.collectAsStateWithLifecycle()
+    val isImportingPlaylist by viewModel.isImportingPlaylist.collectAsStateWithLifecycle()
+    val importPlaylistStatus by viewModel.importPlaylistStatus.collectAsStateWithLifecycle()
+    val importPlaylistError by viewModel.importPlaylistError.collectAsStateWithLifecycle()
+    val dislikedSongIds by viewModel.dislikedSongIds.collectAsStateWithLifecycle()
+    val downloadedSongIds by viewModel.downloadedSongIds.collectAsStateWithLifecycle()
+    val isVideoMode by viewModel.isVideoMode.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(TopTab.HOME) }
     var showPlayerSheet by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
     var activePlaylistId by remember { mutableStateOf<String?>(null) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
+    var showImportPlaylist by remember { mutableStateOf(false) }
     var pendingPlaylistSong by remember { mutableStateOf<SongEntity?>(null) }
     var showSleepTimer by remember { mutableStateOf(false) }
+    var videoSlotBounds by remember { mutableStateOf<Rect?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -193,13 +213,36 @@ private fun KalinRoot(viewModel: KalinViewModel) {
             LocalTextOutlineEnabled provides settings.textOutlineEnabled,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                // Reproductor oficial YouTube IFrame API (activo en segundo plano sin alterar la interfaz)
+                // Reproductor oficial YouTube IFrame API (audio en segundo plano O video oficial visible sin reiniciar)
+                val density = LocalDensity.current
+                val currentIsYt = playback.currentSong?.let { YouTubeMusicClient.extractVideoId(it.uri) != null } == true
+                val activeVideoBounds = videoSlotBounds?.takeIf {
+                    isVideoMode && showPlayerSheet && currentIsYt && it.width > 10f && it.height > 10f
+                }
+                val webViewModifier = if (activeVideoBounds != null) {
+                    val wDp = with(density) { activeVideoBounds.width.toDp() }
+                    val hDp = with(density) { activeVideoBounds.height.toDp() }
+                    Modifier
+                        .zIndex(25f)
+                        .offset {
+                            IntOffset(
+                                activeVideoBounds.left.roundToInt(),
+                                activeVideoBounds.top.roundToInt(),
+                            )
+                        }
+                        .size(width = wDp, height = hDp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .alpha(1f)
+                } else {
+                    Modifier
+                        .zIndex(0f)
+                        .size(240.dp)
+                        .alpha(0.01f)
+                }
                 AndroidView(
                     factory = { ctx -> viewModel.playbackController.attachYouTubeWebView(ctx) },
                     onRelease = { wv -> (wv.parent as? ViewGroup)?.removeView(wv) },
-                    modifier = Modifier
-                        .size(240.dp)
-                        .alpha(0.01f),
+                    modifier = webViewModifier,
                 )
 
                 // Fondo Liquid Glass animado continuo detrás de TODAS las pantallas
@@ -360,6 +403,10 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                     onPlayNext = viewModel::playNextInQueue,
                                     onAddToPlaylist = { pendingPlaylistSong = it },
                                     onCreatePlaylistClick = { showCreatePlaylist = true },
+                                    onImportPlaylistClick = {
+                                        viewModel.clearImportPlaylistError()
+                                        showImportPlaylist = true
+                                    },
                                     onOpenPlaylist = { activePlaylistId = it },
                                     contentBottomPadding = bottomPadding,
                                 )
@@ -482,6 +529,7 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                             selectedStyle = settings.transitionStyle,
                         ) {
                             BackHandler { showPlayerSheet = false }
+                            val currentSong = playback.currentSong
                             NowPlayingScreen(
                                 playback = playback,
                                 themeMode = settings.themeMode,
@@ -489,7 +537,13 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                 lyricsFontSizeSp = settings.lyricsFontSizeSp,
                                 vinylModeDefault = settings.vinylModeDefault,
                                 isFetchingLyrics = isFetchingLyrics,
-                                onDismiss = { showPlayerSheet = false },
+                                isVideoMode = isVideoMode,
+                                isDownloaded = currentSong?.id in downloadedSongIds,
+                                isDisliked = currentSong?.id in dislikedSongIds,
+                                onDismiss = {
+                                    videoSlotBounds = null
+                                    showPlayerSheet = false
+                                },
                                 onTogglePlay = viewModel.playbackController::togglePlayPause,
                                 onSeek = viewModel.playbackController::seekTo,
                                 onNext = viewModel.playbackController::skipNext,
@@ -497,18 +551,62 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                 onToggleShuffle = viewModel.playbackController::toggleShuffle,
                                 onCycleRepeat = viewModel.playbackController::cycleRepeatMode,
                                 onToggleLike = viewModel::toggleLike,
+                                onDislikeSong = viewModel::dislikeSong,
+                                onShareSong = { song ->
+                                    val ytId = YouTubeMusicClient.extractVideoId(song.uri)
+                                    val shareText = buildString {
+                                        append("Escuchando \"${song.title}\" de ${song.artist} en Kalin Music 503")
+                                        if (ytId != null) append("\nhttps://music.youtube.com/watch?v=$ytId")
+                                    }
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, shareText)
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(shareIntent, "Compartir canción"))
+                                    }
+                                },
+                                onRevertToOriginal = viewModel::revertToOriginal,
+                                onToggleVideoMode = viewModel::toggleVideoMode,
                                 onAddToPlaylist = { pendingPlaylistSong = it },
+                                onStartRadio = viewModel::startRadioForSong,
+                                onPlayNext = viewModel::playNextInQueue,
+                                onAddToQueue = viewModel::addToEndOfQueue,
+                                onDownloadSong = viewModel::downloadSong,
+                                onRemoveFromCache = viewModel::removeFromCache,
+                                onOpenAlbum = { album ->
+                                    videoSlotBounds = null
+                                    showPlayerSheet = false
+                                    viewModel.setSearchOnlineMode(true)
+                                    viewModel.searchOnline(album)
+                                    currentTab = TopTab.SEARCH
+                                },
+                                onOpenArtist = { artist ->
+                                    videoSlotBounds = null
+                                    showPlayerSheet = false
+                                    viewModel.setSearchOnlineMode(true)
+                                    viewModel.searchOnline(artist)
+                                    currentTab = TopTab.SEARCH
+                                },
                                 onOpenEqualizer = {
+                                    videoSlotBounds = null
                                     showPlayerSheet = false
                                     showEqualizer = true
                                 },
                                 onOpenSleepTimer = { showSleepTimer = true },
                                 onFetchLyrics = viewModel::fetchOnlineLyrics,
                                 onAdjustLyricsOffset = viewModel::adjustLyricsOffset,
+                                onSetLyricsOffsetExact = viewModel::setLyricsOffsetExact,
+                                onCopyLog = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(ClipData.newPlainText("Kalin Music Log", viewModel.buildDiagnosticLog()))
+                                    android.widget.Toast.makeText(context, "Registro copiado al portapapeles", android.widget.Toast.LENGTH_SHORT).show()
+                                },
                                 onSetSpeed = viewModel.playbackController::setPlaybackSpeed,
                                 onPlayQueueItem = { song -> viewModel.playSong(song, playback.queue) },
                                 onMoveQueueItem = viewModel.playbackController::moveQueueItem,
                                 onRemoveQueueItem = viewModel.playbackController::removeFromQueue,
+                                onVideoSlotBoundsChanged = { bounds -> videoSlotBounds = bounds },
                             )
                         }
                     }
@@ -543,6 +641,24 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                     activeMinutes = playback.sleepTimerMinutesRemaining,
                     onDismiss = { showSleepTimer = false },
                     onSelectMinutes = viewModel.playbackController::setSleepTimer,
+                )
+            }
+
+            if (showImportPlaylist) {
+                ImportPlaylistDialog(
+                    isImporting = isImportingPlaylist,
+                    statusText = importPlaylistStatus,
+                    errorText = importPlaylistError,
+                    onDismiss = {
+                        viewModel.clearImportPlaylistError()
+                        showImportPlaylist = false
+                    },
+                    onImport = { url ->
+                        viewModel.importPlaylistFromUrl(url) { newPlaylistId ->
+                            showImportPlaylist = false
+                            activePlaylistId = newPlaylistId
+                        }
+                    },
                 )
             }
         }
