@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.kalin.music.data.db.ScreenTransitionStyle
 import com.kalin.music.data.db.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -20,6 +21,7 @@ data class UserSettings(
     val ambientGlowStrength: Float = 0.72f,
     val textOutlineEnabled: Boolean = true,
     val showAudioBadges: Boolean = true,
+    val transitionStyle: ScreenTransitionStyle = ScreenTransitionStyle.AUTO,
     // Playback & Audio
     val skipSilence: Boolean = false,
     val crossfadeSeconds: Int = 2,
@@ -48,6 +50,7 @@ class AppPreferences(private val context: Context) {
         val AMBIENT_GLOW = floatPreferencesKey("ambient_glow")
         val TEXT_OUTLINE = booleanPreferencesKey("text_outline")
         val SHOW_AUDIO_BADGES = booleanPreferencesKey("show_audio_badges")
+        val TRANSITION_STYLE = stringPreferencesKey("transition_style")
 
         val SKIP_SILENCE = booleanPreferencesKey("skip_silence")
         val CROSSFADE_SEC = intPreferencesKey("crossfade_sec")
@@ -71,6 +74,8 @@ class AppPreferences(private val context: Context) {
     val settings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
         val themeName = prefs[Keys.THEME_MODE] ?: ThemeMode.OBSIDIAN.name
         val themeMode = ThemeMode.entries.firstOrNull { it.name == themeName } ?: ThemeMode.OBSIDIAN
+        val transitionName = prefs[Keys.TRANSITION_STYLE] ?: ScreenTransitionStyle.AUTO.name
+        val transitionStyle = ScreenTransitionStyle.entries.firstOrNull { it.name == transitionName } ?: ScreenTransitionStyle.AUTO
         val bandCsv = prefs[Keys.BAND_LEVELS] ?: "0,0,0,0,0"
         val bands = bandCsv.split(",").mapNotNull { it.toIntOrNull() }.takeIf { it.size == 5 }
             ?: listOf(0, 0, 0, 0, 0)
@@ -80,6 +85,7 @@ class AppPreferences(private val context: Context) {
             ambientGlowStrength = prefs[Keys.AMBIENT_GLOW] ?: 0.72f,
             textOutlineEnabled = prefs[Keys.TEXT_OUTLINE] ?: true,
             showAudioBadges = prefs[Keys.SHOW_AUDIO_BADGES] ?: true,
+            transitionStyle = transitionStyle,
             skipSilence = prefs[Keys.SKIP_SILENCE] ?: false,
             crossfadeSeconds = prefs[Keys.CROSSFADE_SEC] ?: 2,
             loudnessNormalize = prefs[Keys.LOUDNESS_NORMALIZE] ?: false,
@@ -103,6 +109,7 @@ class AppPreferences(private val context: Context) {
     suspend fun setAmbientGlowStrength(value: Float) = context.dataStore.edit { it[Keys.AMBIENT_GLOW] = value.coerceIn(0f, 1f) }
     suspend fun setTextOutlineEnabled(enabled: Boolean) = context.dataStore.edit { it[Keys.TEXT_OUTLINE] = enabled }
     suspend fun setShowAudioBadges(enabled: Boolean) = context.dataStore.edit { it[Keys.SHOW_AUDIO_BADGES] = enabled }
+    suspend fun setTransitionStyle(style: ScreenTransitionStyle) = context.dataStore.edit { it[Keys.TRANSITION_STYLE] = style.name }
 
     suspend fun setSkipSilence(enabled: Boolean) = context.dataStore.edit { it[Keys.SKIP_SILENCE] = enabled }
     suspend fun setCrossfadeSeconds(seconds: Int) = context.dataStore.edit { it[Keys.CROSSFADE_SEC] = seconds.coerceIn(0, 10) }

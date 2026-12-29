@@ -538,6 +538,10 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.setShowAudioBadges(enabled) }
     }
 
+    fun setTransitionStyle(style: com.kalin.music.data.db.ScreenTransitionStyle) {
+        viewModelScope.launch { repository.setTransitionStyle(style) }
+    }
+
     fun setSkipSilence(enabled: Boolean) {
         playbackController.setSkipSilence(enabled)
         viewModelScope.launch { repository.setSkipSilence(enabled) }

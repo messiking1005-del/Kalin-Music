@@ -77,7 +77,7 @@ import com.kalin.music.ui.components.EmptyStateCard
 import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.PlaylistEditorDialog
 import com.kalin.music.ui.components.SongRow
-import com.kalin.music.ui.components.rememberLiquidGlassBorderBrush
+import com.kalin.music.ui.components.animatedLiquidGlassBorder
 import com.kalin.music.ui.theme.AquaAbyss
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedBorder
@@ -197,13 +197,12 @@ fun LibraryScreen(
                                 sizeDp = 42.dp,
                                 iconSizeDp = 21.dp,
                             )
-                            val sortMenuBorder = rememberLiquidGlassBorderBrush(durationMs = 7400, alphaScale = 1f)
                             DropdownMenu(
                                 expanded = sortMenuExpanded,
                                 onDismissRequest = { sortMenuExpanded = false },
                                 modifier = Modifier
                                     .background(Color(0xEE000A30))
-                                    .border(1.1.dp, sortMenuBorder, RoundedCornerShape(14.dp)),
+                                    .animatedLiquidGlassBorder(RoundedCornerShape(14.dp), widthDp = 1.2.dp, durationSec = 4.8f, alphaScale = 1.0f),
                             ) {
                                 SortOption.entries.forEach { opt ->
                                     DropdownMenuItem(
@@ -222,15 +221,15 @@ fun LibraryScreen(
                 Spacer(Modifier.height(10.dp))
 
                 // Escáner de música del dispositivo
-                val scannerBorder = rememberLiquidGlassBorderBrush(durationMs = 8800, alphaScale = 0.85f)
+                val scannerShape = RoundedCornerShape(20.dp)
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = scannerShape,
                     color = FrostedGlass,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(end = 8.dp)
-                        .border(1.05.dp, scannerBorder, RoundedCornerShape(20.dp))
-                        .clip(RoundedCornerShape(20.dp))
+                        .animatedLiquidGlassBorder(scannerShape, widthDp = 1.2.dp, durationSec = 5.2f, alphaScale = 0.95f)
+                        .clip(scannerShape)
                         .clickable(enabled = !isScanning) { permissionLauncher.launch(audioPermission) },
                 ) {
                     Row(

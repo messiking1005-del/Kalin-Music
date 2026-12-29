@@ -140,3 +140,10 @@ enum class ThemeMode(val label: String) {
     PURE_BLACK("Turquesa Profundo"),
     SYSTEM("Seguir sistema"),
 }
+
+enum class ScreenTransitionStyle(val label: String) {
+    AUTO("Mixto"),
+    CAROUSEL("Carrusel"),
+    ZIPPER("Zipper"),
+    ZOOM_OUT("Zoom out"),
+}

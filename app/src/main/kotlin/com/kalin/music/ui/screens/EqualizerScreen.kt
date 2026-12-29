@@ -50,7 +50,7 @@ import com.kalin.music.ui.components.AnimatedGlowIconButton
 import com.kalin.music.ui.components.AudioFormatBadge
 import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.SaveEqPresetDialog
-import com.kalin.music.ui.components.rememberLiquidGlassBorderBrush
+import com.kalin.music.ui.components.animatedLiquidGlassBorder
 import com.kalin.music.ui.theme.AquaAbyss
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedBorder
@@ -87,7 +87,7 @@ fun EqualizerScreen(
         activeTrackColor = NeonAqua,
         inactiveTrackColor = Color.White.copy(alpha = 0.25f),
     )
-    val eqCardBorder = rememberLiquidGlassBorderBrush(durationMs = 8800, alphaScale = 0.85f)
+    val eqCardShape = RoundedCornerShape(24.dp)
 
     if (showSaveDialog) {
         SaveEqPresetDialog(
@@ -223,7 +223,7 @@ fun EqualizerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .border(1.05.dp, eqCardBorder, RoundedCornerShape(24.dp)),
+                    .animatedLiquidGlassBorder(eqCardShape, widthDp = 1.2.dp, durationSec = 5.4f, alphaScale = 0.92f),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -271,7 +271,7 @@ fun EqualizerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .border(1.05.dp, eqCardBorder, RoundedCornerShape(24.dp)),
+                    .animatedLiquidGlassBorder(eqCardShape, widthDp = 1.2.dp, durationSec = 5.8f, alphaScale = 0.92f),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -320,7 +320,7 @@ fun EqualizerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .border(1.05.dp, eqCardBorder, RoundedCornerShape(24.dp)),
+                    .animatedLiquidGlassBorder(eqCardShape, widthDp = 1.2.dp, durationSec = 6.2f, alphaScale = 0.92f),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
@@ -362,7 +362,7 @@ fun EqualizerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .border(1.05.dp, eqCardBorder, RoundedCornerShape(24.dp)),
+                    .animatedLiquidGlassBorder(eqCardShape, widthDp = 1.2.dp, durationSec = 6.6f, alphaScale = 0.92f),
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),

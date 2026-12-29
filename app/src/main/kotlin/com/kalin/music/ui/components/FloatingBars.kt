@@ -127,24 +127,23 @@ fun FloatingMiniPlayer(
         label = "mini_heart_scale",
     )
 
-    val reduceMotion = rememberReducedMotionEnabled()
-
-    val miniBorderBrush = rememberLiquidGlassBorderBrush(durationMs = 7600, alphaScale = 1.05f)
-    val miniHaloPulse = rememberAmbientPulse(minValue = 0.92f, maxValue = 1.08f, durationMs = 3600, label = "mini_halo_pulse")
+    val clock = LocalAmbientClock.current
+    val miniShape = RoundedCornerShape(24.dp)
 
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = miniShape,
         color = FrostedGlassPill,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .shadow(16.dp, RoundedCornerShape(24.dp), ambientColor = MidnightLyricsBase, spotColor = NovaViolet.copy(alpha = 0.55f))
-            .border(
-                width = 1.15.dp,
-                brush = miniBorderBrush,
-                shape = RoundedCornerShape(24.dp),
+            .shadow(16.dp, miniShape, ambientColor = MidnightLyricsBase, spotColor = NovaViolet.copy(alpha = 0.55f))
+            .animatedLiquidGlassBorder(
+                shape = miniShape,
+                widthDp = 1.35.dp,
+                durationSec = 4.8f,
+                alphaScale = 1.05f,
             )
-            .clip(RoundedCornerShape(24.dp))
+            .clip(miniShape)
             .clickable(onClick = onExpand)
             .testTag("mini_player_bar"),
     ) {
@@ -163,7 +162,7 @@ fun FloatingMiniPlayer(
                     cornerRadius = 14.dp,
                     modifier = Modifier
                         .size(46.dp)
-                        .border(0.95.dp, miniBorderBrush, RoundedCornerShape(14.dp)),
+                        .animatedLiquidGlassBorder(RoundedCornerShape(14.dp), widthDp = 1.1.dp, durationSec = 5.4f, alphaScale = 0.9f),
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -195,21 +194,6 @@ fun FloatingMiniPlayer(
                         modifier = Modifier.size(22.dp).scale(heartScale),
                     )
                 }
-                val miniRingDeg = if (reduceMotion) {
-                    0f
-                } else {
-                    val ringAnim = rememberInfiniteTransition(label = "mini_ring")
-                    val deg by ringAnim.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 360f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(if (playback.isPlaying || playback.isResolvingStream) 5600 else 14000, easing = LinearEasing),
-                            repeatMode = RepeatMode.Restart,
-                        ),
-                        label = "mini_ring_deg",
-                    )
-                    deg
-                }
                 Box(
                     modifier = Modifier
                         .size(48.dp)
@@ -219,12 +203,15 @@ fun FloatingMiniPlayer(
                     contentAlignment = Alignment.Center,
                 ) {
                     Canvas(modifier = Modifier.size(46.dp)) {
+                        val t = clock.value
+                        val miniRingDeg = clockAngleDeg(t, if (playback.isPlaying || playback.isResolvingStream) 3.2f else 6.0f)
+                        val miniHaloPulse = clockPulse(t, 0.88f, 1.14f, 2.2f)
                         val r = size.minDimension / 2f
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    NovaViolet.copy(alpha = 0.30f),
-                                    AquaCyan.copy(alpha = 0.18f),
+                                    NovaViolet.copy(alpha = 0.38f),
+                                    AquaCyan.copy(alpha = 0.24f),
                                     Color.Transparent,
                                 ),
                                 radius = r * miniHaloPulse,
@@ -236,7 +223,7 @@ fun FloatingMiniPlayer(
                             drawCircle(
                                 brush = Brush.sweepGradient(listOf(NovaVioletSoft, AquaCyan, NovaViolet, NovaVioletSoft)),
                                 radius = r - 3.5.dp.toPx(),
-                                style = Stroke(width = 2.1.dp.toPx()),
+                                style = Stroke(width = 2.3.dp.toPx()),
                             )
                         }
                     }
@@ -285,9 +272,7 @@ fun FloatingPillNavBar(
     onSelectTab: (TopTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val navBorderBrush = rememberLiquidGlassBorderBrush(durationMs = 8200, alphaScale = 1.05f)
-    val tabRingDeg = rememberNeonRingAngle(durationMs = 7000, label = "nav_tab_ring")
-    val tabPulse = rememberAmbientPulse(minValue = 0.92f, maxValue = 1.08f, durationMs = 3000, label = "nav_tab_pulse")
+    val clock = LocalAmbientClock.current
 
     Box(
         modifier = modifier
@@ -303,10 +288,11 @@ fun FloatingPillNavBar(
                 .fillMaxWidth()
                 .height(64.dp)
                 .shadow(16.dp, CircleShape, ambientColor = MidnightLyricsBase, spotColor = AquaCyan.copy(alpha = 0.45f))
-                .border(
-                    1.15.dp,
-                    navBorderBrush,
-                    CircleShape,
+                .animatedLiquidGlassBorder(
+                    shape = CircleShape,
+                    widthDp = 1.35.dp,
+                    durationSec = 5.0f,
+                    alphaScale = 1.05f,
                 ),
         ) {
             Row(
@@ -360,10 +346,11 @@ fun FloatingPillNavBar(
                             .clip(CircleShape)
                             .background(pillColor)
                             .then(
-                                if (selected) Modifier.border(
-                                    1.2.dp,
-                                    navBorderBrush,
-                                    CircleShape,
+                                if (selected) Modifier.animatedLiquidGlassBorder(
+                                    shape = CircleShape,
+                                    widthDp = 1.25.dp,
+                                    durationSec = 3.8f,
+                                    alphaScale = 1.05f,
                                 ) else Modifier
                             )
                             .clickable(
@@ -376,35 +363,37 @@ fun FloatingPillNavBar(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(contentAlignment = Alignment.Center) {
-                                if (selected) {
-                                    Canvas(modifier = Modifier.size(30.dp)) {
-                                        val r = size.minDimension / 2f
+                                Canvas(modifier = Modifier.size(30.dp)) {
+                                    val t = clock.value
+                                    val r = size.minDimension / 2f
+                                    if (selected) {
+                                        val p = clockPulse(t, 0.88f, 1.14f, 2.0f)
                                         drawCircle(
                                             brush = Brush.radialGradient(
                                                 colors = listOf(
-                                                    AquaCyan.copy(alpha = 0.30f),
-                                                    NovaViolet.copy(alpha = 0.14f),
+                                                    AquaCyan.copy(alpha = 0.36f),
+                                                    NovaViolet.copy(alpha = 0.20f),
                                                     Color.Transparent,
                                                 ),
-                                                radius = r * tabPulse,
+                                                radius = r * p,
                                             ),
-                                            radius = r * tabPulse,
+                                            radius = r * p,
                                         )
-                                        rotate(degrees = tabRingDeg) {
-                                            drawCircle(
-                                                brush = Brush.sweepGradient(
-                                                    listOf(
-                                                        AquaCyan.copy(alpha = 0.85f),
-                                                        NovaVioletSoft.copy(alpha = 0.75f),
-                                                        Color.Transparent,
-                                                        AquaCyanSoft.copy(alpha = 0.80f),
-                                                        AquaCyan.copy(alpha = 0.85f),
-                                                    ),
+                                    }
+                                    rotate(degrees = clockAngleDeg(t, if (selected) 3.8f else 7.2f, reverse = tab.ordinal % 2 == 1)) {
+                                        drawCircle(
+                                            brush = Brush.sweepGradient(
+                                                listOf(
+                                                    AquaCyan.copy(alpha = if (selected) 0.95f else 0.38f),
+                                                    NovaVioletSoft.copy(alpha = if (selected) 0.88f else 0.32f),
+                                                    Color.Transparent,
+                                                    AquaCyanSoft.copy(alpha = if (selected) 0.88f else 0.32f),
+                                                    AquaCyan.copy(alpha = if (selected) 0.95f else 0.38f),
                                                 ),
-                                                radius = r - 1.5.dp.toPx(),
-                                                style = Stroke(width = 1.4.dp.toPx()),
-                                            )
-                                        }
+                                            ),
+                                            radius = r - 1.5.dp.toPx(),
+                                            style = Stroke(width = if (selected) 1.7.dp.toPx() else 1.0.dp.toPx()),
+                                        )
                                     }
                                 }
                                 Icon(
@@ -414,8 +403,9 @@ fun FloatingPillNavBar(
                                     modifier = Modifier
                                         .size(21.dp)
                                         .graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
+                                            val pulse = if (selected) clockPulse(clock.value, 0.96f, 1.08f, 2.2f) else 1f
+                                            scaleX = iconScale * pulse
+                                            scaleY = iconScale * pulse
                                             translationY = iconOffsetY.toPx()
                                         },
                                 )

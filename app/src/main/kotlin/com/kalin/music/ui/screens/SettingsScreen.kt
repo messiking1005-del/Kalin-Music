@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,12 +54,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kalin.music.R
+import com.kalin.music.data.db.ScreenTransitionStyle
 import com.kalin.music.data.db.ThemeMode
 import com.kalin.music.data.prefs.UserSettings
 import com.kalin.music.ui.components.AnimatedGlowIconBadge
 import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.formatBytes
-import com.kalin.music.ui.components.rememberLiquidGlassBorderBrush
+import com.kalin.music.ui.components.animatedLiquidGlassBorder
 import com.kalin.music.ui.theme.AquaAbyss
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedBorder
@@ -66,6 +69,7 @@ import com.kalin.music.ui.theme.NeonAqua
 import com.kalin.music.ui.theme.NeonPurple
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: UserSettings,
@@ -77,6 +81,7 @@ fun SettingsScreen(
     onSetAmbientGlowStrength: (Float) -> Unit,
     onSetTextOutlineEnabled: (Boolean) -> Unit,
     onSetShowAudioBadges: (Boolean) -> Unit,
+    onSetTransitionStyle: (ScreenTransitionStyle) -> Unit,
     onSetSkipSilence: (Boolean) -> Unit,
     onSetCrossfadeSeconds: (Int) -> Unit,
     onSetLoudnessNormalize: (Boolean) -> Unit,
@@ -194,6 +199,44 @@ fun SettingsScreen(
                     checked = settings.showAudioBadges,
                     onCheckedChange = onSetShowAudioBadges,
                 )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Animación entre pantallas",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                    )
+                    Text(
+                        text = "Mixto usa Carrusel en pestañas, Zipper en detalles y Zoom out en el reproductor",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFFD4E2EE),
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ScreenTransitionStyle.entries.forEach { style ->
+                            val selected = settings.transitionStyle == style
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSetTransitionStyle(style) },
+                                label = { Text(style.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = Color(0x30FFFFFF),
+                                    labelColor = Color.White,
+                                    selectedContainerColor = Color.White,
+                                    selectedLabelColor = AquaAbyss,
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = FrostedBorder.copy(alpha = 0.45f),
+                                    selectedBorderColor = Color.White,
+                                ),
+                                modifier = Modifier.testTag("transition_chip_${style.name.lowercase()}"),
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -429,14 +472,14 @@ private fun SettingsCard(
     icon: ImageVector,
     content: @Composable () -> Unit,
 ) {
-    val cardBorder = rememberLiquidGlassBorderBrush(durationMs = 9200, alphaScale = 0.85f)
+    val cardShape = RoundedCornerShape(24.dp)
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = cardShape,
         color = FrostedGlass,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .border(1.05.dp, cardBorder, RoundedCornerShape(24.dp)),
+            .animatedLiquidGlassBorder(cardShape, widthDp = 1.2.dp, durationSec = 5.6f, alphaScale = 0.95f),
     ) {
         Column(
             modifier = Modifier.padding(18.dp),

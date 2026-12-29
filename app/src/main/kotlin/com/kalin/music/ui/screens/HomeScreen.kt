@@ -68,7 +68,7 @@ import com.kalin.music.ui.components.AudioFormatBadge
 import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.SectionHeader
 import com.kalin.music.ui.components.SongRow
-import com.kalin.music.ui.components.rememberLiquidGlassBorderBrush
+import com.kalin.music.ui.components.animatedLiquidGlassBorder
 import com.kalin.music.ui.theme.AquaAbyss
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedBorder
@@ -176,18 +176,19 @@ fun HomeScreen(
                 animationSpec = spring(dampingRatio = 0.6f, stiffness = 480f),
                 label = "hero_scale",
             )
-            val heroBorderBrush = rememberLiquidGlassBorderBrush(durationMs = 8000, alphaScale = 1.05f)
+            val heroShape = RoundedCornerShape(26.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
                     .height(194.dp)
                     .scale(heroScale)
-                    .clip(RoundedCornerShape(26.dp))
-                    .border(
-                        1.4.dp,
-                        heroBorderBrush,
-                        RoundedCornerShape(26.dp),
+                    .clip(heroShape)
+                    .animatedLiquidGlassBorder(
+                        shape = heroShape,
+                        widthDp = 1.6.dp,
+                        durationSec = 4.8f,
+                        alphaScale = 1.05f,
                     )
                     .clickable(interactionSource = heroInteraction, indication = null) {
                         if (allSongs.isNotEmpty()) onPlayAll(allSongs, false)

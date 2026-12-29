@@ -8,21 +8,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,12 +53,16 @@ import com.kalin.music.ui.components.AddToPlaylistDialog
 import com.kalin.music.ui.components.AnimatedAquaBackground
 import com.kalin.music.ui.components.FloatingMiniPlayer
 import com.kalin.music.ui.components.FloatingPillNavBar
+import com.kalin.music.ui.components.FullScreenPlayerTransition
+import com.kalin.music.ui.components.LocalAmbientClock
 import com.kalin.music.ui.components.LocalGlowIntensity
 import com.kalin.music.ui.components.LocalTextOutlineEnabled
 import com.kalin.music.ui.components.PlaylistEditorDialog
+import com.kalin.music.ui.components.ScreenTransitionContainer
 import com.kalin.music.ui.components.SleepTimerDialog
 import com.kalin.music.ui.components.TopTab
-import com.kalin.music.ui.components.rememberLiquidGlassBorderBrush
+import com.kalin.music.ui.components.animatedLiquidGlassBorder
+import com.kalin.music.ui.components.rememberAmbientClockState
 import com.kalin.music.ui.screens.EqualizerScreen
 import com.kalin.music.ui.screens.HomeScreen
 import com.kalin.music.ui.screens.LibraryScreen
@@ -159,8 +156,11 @@ private fun KalinRoot(viewModel: KalinViewModel) {
 
     val bottomPadding = if (playback.currentSong != null) 182.dp else 108.dp
 
+    val ambientClock = rememberAmbientClockState()
+
     KalinMusicTheme(themeMode = settings.themeMode, accentColor = accent) {
         CompositionLocalProvider(
+            LocalAmbientClock provides ambientClock,
             LocalGlowIntensity provides settings.ambientGlowStrength,
             LocalTextOutlineEnabled provides settings.textOutlineEnabled,
         ) {
@@ -173,26 +173,31 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                         .alpha(0.01f),
                 )
 
-                // Fondo turquesa animado único y continuo detrás de TODAS las pantallas
+                // Fondo Liquid Glass animado continuo detrás de TODAS las pantallas
                 AnimatedAquaBackground(themeMode = settings.themeMode)
 
                 Scaffold(
                     containerColor = Color.Transparent,
                     snackbarHost = {
-                        val snackBorder = rememberLiquidGlassBorderBrush(durationMs = 7400, alphaScale = 1.0f)
                         SnackbarHost(
                             hostState = snackbarHostState,
                             modifier = Modifier.padding(bottom = if (showPlayerSheet) 16.dp else 156.dp),
                         ) { data ->
+                            val snackShape = RoundedCornerShape(18.dp)
                             Snackbar(
-                                shape = RoundedCornerShape(18.dp),
+                                shape = snackShape,
                                 containerColor = FrostedGlassMenu,
                                 contentColor = Color.White,
                                 actionContentColor = AquaCyanSoft,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
-                                    .border(1.1.dp, snackBorder, RoundedCornerShape(18.dp)),
+                                    .animatedLiquidGlassBorder(
+                                        shape = snackShape,
+                                        widthDp = 1.25.dp,
+                                        durationSec = 4.8f,
+                                        alphaScale = 1.0f,
+                                    ),
                             ) {
                                 Text(data.visuals.message, color = Color.White)
                             }
@@ -214,28 +219,19 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                             BackHandler { currentTab = TopTab.HOME }
                         }
 
-                        AnimatedContent(
+                        ScreenTransitionContainer(
                             targetState = screenKey,
-                            transitionSpec = {
-                                val fromTab = initialState.removePrefix("tab_").toIntOrNull()
-                                val toTab = targetState.removePrefix("tab_").toIntOrNull()
-                                if (fromTab != null && toTab != null) {
-                                    val dir = if (toTab >= fromTab) 1 else -1
-                                    (slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { it / 3 * dir } +
-                                        fadeIn(tween(260)) +
-                                        scaleIn(tween(340, easing = FastOutSlowInEasing), initialScale = 0.96f)) togetherWith
-                                        (slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -it / 4 * dir } +
-                                            fadeOut(tween(200)) +
-                                            scaleOut(tween(280), targetScale = 0.96f))
-                                } else {
-                                    (slideInVertically(tween(360, easing = FastOutSlowInEasing)) { it / 6 } +
-                                        fadeIn(tween(280)) +
-                                        scaleIn(tween(360, easing = FastOutSlowInEasing), initialScale = 0.94f)) togetherWith
-                                        (fadeOut(tween(200)) +
-                                            scaleOut(tween(260), targetScale = 0.97f))
+                            selectedStyle = settings.transitionStyle,
+                            keyOf = { it },
+                            directionProvider = { from, to ->
+                                val fromTab = from.removePrefix("tab_").toIntOrNull()
+                                val toTab = to.removePrefix("tab_").toIntOrNull()
+                                when {
+                                    fromTab != null && toTab != null -> if (toTab >= fromTab) 1 else -1
+                                    fromTab != null && toTab == null -> 1
+                                    else -> -1
                                 }
                             },
-                            label = "screen_transition",
                         ) { key ->
                             when {
                                 key == "eq" -> {
@@ -349,6 +345,7 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                     onSetAmbientGlowStrength = viewModel::setAmbientGlowStrength,
                                     onSetTextOutlineEnabled = viewModel::setTextOutlineEnabled,
                                     onSetShowAudioBadges = viewModel::setShowAudioBadges,
+                                    onSetTransitionStyle = viewModel::setTransitionStyle,
                                     onSetSkipSilence = viewModel::setSkipSilence,
                                     onSetCrossfadeSeconds = viewModel::setCrossfadeSeconds,
                                     onSetLoudnessNormalize = viewModel::setLoudnessNormalize,
@@ -441,15 +438,10 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                             }
                         }
 
-                        // Reproductor a pantalla completa (fiel a la imagen enviada)
-                        AnimatedVisibility(
+                        // Reproductor a pantalla completa (Zoom out en Mixto, o Carrusel / Zipper)
+                        FullScreenPlayerTransition(
                             visible = showPlayerSheet && playback.currentSong != null,
-                            enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)) { it } +
-                                fadeIn(tween(240)) +
-                                scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = 0.94f),
-                            exit = slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { it } +
-                                fadeOut(tween(180)) +
-                                scaleOut(tween(240), targetScale = 0.95f),
+                            selectedStyle = settings.transitionStyle,
                         ) {
                             BackHandler { showPlayerSheet = false }
                             NowPlayingScreen(

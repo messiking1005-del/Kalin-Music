@@ -33,9 +33,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -43,7 +45,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import kotlin.math.pow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -72,20 +76,18 @@ private fun LiquidGlassAnimatedDialog(
     buttons: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { visible = true }
-
-    val scale by animateFloatAsState(
-        targetValue = if (visible) 1f else 0.90f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
-        label = "dialog_enter_scale",
-    )
-    val alpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = 220),
-        label = "dialog_enter_alpha",
-    )
-    val borderBrush = rememberLiquidGlassBorderBrush(durationMs = 7400, alphaScale = 1.05f)
+    val enterProgress = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        var startNanos = -1L
+        while (enterProgress.floatValue < 1f) {
+            withFrameNanos { now ->
+                if (startNanos < 0L) startNanos = now
+                val p = ((now - startNanos) / 260_000_000f).coerceIn(0f, 1f)
+                // easeOutCubic
+                enterProgress.floatValue = 1f - (1f - p).pow(3)
+            }
+        }
+    }
     val shape = RoundedCornerShape(28.dp)
 
     Dialog(onDismissRequest = onDismiss) {
@@ -94,15 +96,25 @@ private fun LiquidGlassAnimatedDialog(
             color = DialogSurfaceColor,
             modifier = Modifier
                 .fillMaxWidth()
-                .scale(scale)
-                .alpha(alpha)
+                .graphicsLayer {
+                    val p = enterProgress.floatValue
+                    val s = 0.88f + 0.12f * p
+                    scaleX = s
+                    scaleY = s
+                    alpha = p
+                }
                 .shadow(
                     elevation = 24.dp,
                     shape = shape,
                     ambientColor = MidnightLyricsBase,
                     spotColor = NovaViolet.copy(alpha = 0.50f),
                 )
-                .border(1.25.dp, borderBrush, shape),
+                .animatedLiquidGlassBorder(
+                    shape = shape,
+                    widthDp = 1.35.dp,
+                    durationSec = 4.6f,
+                    alphaScale = 1.05f,
+                ),
         ) {
             Column(
                 modifier = Modifier.padding(22.dp),

@@ -135,74 +135,52 @@ fun AnimatedAquaBackground(
 }
 
 /**
- * Ángulo continuo (0..360°) para anillos luminosos giratorios Liquid Glass.
+ * Ángulo continuo (0..360°) leído desde el reloj global withFrameNanos.
+ * Mantenido por compatibilidad con otros archivos.
  */
 @Composable
-fun rememberNeonRingAngle(durationMs: Int = 9500, label: String = "neon_ring_angle"): Float {
-    val reduceMotion = rememberReducedMotionEnabled()
-    if (reduceMotion) return 0f
-    val transition = rememberInfiniteTransition(label = "${label}_tx")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = durationMs, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = label,
-    )
-    return angle
+fun rememberNeonRingAngle(durationMs: Int = 5500, label: String = "neon_ring_angle"): Float {
+    val clock = LocalAmbientClock.current
+    return clockAngleDeg(clock.value, durationMs / 1000f)
 }
 
 /**
- * Pulso suave de respiración para halos y ventanas flotantes.
+ * Pulso suave de respiración leído desde el reloj global withFrameNanos.
  */
 @Composable
 fun rememberAmbientPulse(
-    minValue: Float = 0.94f,
-    maxValue: Float = 1.06f,
-    durationMs: Int = 3800,
+    minValue: Float = 0.92f,
+    maxValue: Float = 1.08f,
+    durationMs: Int = 2800,
     label: String = "ambient_pulse",
 ): Float {
-    val reduceMotion = rememberReducedMotionEnabled()
-    if (reduceMotion) return 1f
-    val transition = rememberInfiniteTransition(label = "${label}_tx")
-    val value by transition.animateFloat(
-        initialValue = minValue,
-        targetValue = maxValue,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = durationMs, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = label,
-    )
-    return value
+    val clock = LocalAmbientClock.current
+    return clockPulse(clock.value, minValue, maxValue, durationMs / 1000f)
 }
 
 /**
- * Borde luminoso Liquid Glass que fluye suavemente entre Aqua Cyan y Nova Violet,
- * pensado para todas las ventanas flotantes, barras, tarjetas y diálogos.
+ * Borde luminoso Liquid Glass dinámico (preferir Modifier.animatedLiquidGlassBorder para
+ * renderizado 100% en fase de dibujo sin recomposiciones).
  */
 @Composable
 fun rememberLiquidGlassBorderBrush(
-    durationMs: Int = 8500,
+    durationMs: Int = 5400,
     alphaScale: Float = 1f,
 ): Brush {
-    val reduceMotion = rememberReducedMotionEnabled()
-    if (reduceMotion) return LiquidGlassBorderBrush
-    val angle = rememberNeonRingAngle(durationMs = durationMs, label = "lg_border_angle")
+    val clock = LocalAmbientClock.current
+    val angle = clockAngleDeg(clock.value, durationMs / 1000f)
     val rad = angle * (PI.toFloat() / 180f)
-    val sx = 180f + 160f * cos(rad)
-    val sy = 140f + 140f * sin(rad)
-    val ex = 420f - 160f * cos(rad)
-    val ey = 320f - 140f * sin(rad)
-    val a = alphaScale.coerceIn(0.2f, 1.4f)
+    val sx = 180f + 180f * cos(rad)
+    val sy = 140f + 160f * sin(rad)
+    val ex = 420f - 180f * cos(rad)
+    val ey = 320f - 160f * sin(rad)
+    val a = alphaScale.coerceIn(0.25f, 1.3f)
     return Brush.linearGradient(
         colors = listOf(
-            AquaCyanSoft.copy(alpha = (0.58f * a).coerceAtMost(0.92f)),
-            Color.White.copy(alpha = (0.34f * a).coerceAtMost(0.68f)),
-            NovaVioletSoft.copy(alpha = (0.56f * a).coerceAtMost(0.92f)),
-            AquaCyan.copy(alpha = (0.48f * a).coerceAtMost(0.88f)),
+            AquaCyanSoft.copy(alpha = (0.85f * a).coerceAtMost(1f)),
+            Color.White.copy(alpha = (0.52f * a).coerceAtMost(0.9f)),
+            NovaVioletSoft.copy(alpha = (0.86f * a).coerceAtMost(1f)),
+            AquaCyan.copy(alpha = (0.80f * a).coerceAtMost(1f)),
         ),
         start = Offset(sx, sy),
         end = Offset(ex, ey),
@@ -225,7 +203,7 @@ fun AnimatedGlassCircleButton(
     containerColor: Color = Color(0x66000A30),
     borderColor: Color = FrostedBorder,
     active: Boolean = false,
-    ringDurationMs: Int = 9500,
+    ringDurationMs: Int = 5200,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -234,16 +212,8 @@ fun AnimatedGlassCircleButton(
         animationSpec = spring(dampingRatio = 0.48f, stiffness = 460f),
         label = "glass_btn_scale",
     )
-    val ringDeg = rememberNeonRingAngle(
-        durationMs = if (active) (ringDurationMs * 0.65f).toInt() else ringDurationMs,
-        label = "glass_circle_ring",
-    )
-    val haloPulse = rememberAmbientPulse(
-        minValue = if (active) 0.90f else 0.95f,
-        maxValue = if (active) 1.12f else 1.04f,
-        durationMs = if (active) 2600 else 4200,
-        label = "glass_circle_halo",
-    )
+    val clock = LocalAmbientClock.current
+    val durSec = (if (active) ringDurationMs * 0.65f else ringDurationMs.toFloat()) / 1000f
 
     Box(
         modifier = modifier
@@ -256,15 +226,17 @@ fun AnimatedGlassCircleButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(sizeDp + 6.dp)) {
+        Canvas(modifier = Modifier.size(sizeDp + 8.dp)) {
+            val t = clock.value
+            val ringDeg = clockAngleDeg(t, durSec)
+            val haloPulse = clockPulse(t, if (active) 0.88f else 0.92f, if (active) 1.14f else 1.06f, if (active) 1.9f else 2.8f)
             val r = size.minDimension / 2f
             val center = Offset(size.width / 2f, size.height / 2f)
-            // Halo radial suave coordinado con el botón Play
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        (if (active) AquaCyan else NovaViolet).copy(alpha = if (active) 0.34f else 0.18f),
-                        (if (active) NovaViolet else AquaCyan).copy(alpha = if (active) 0.18f else 0.08f),
+                        (if (active) AquaCyan else NovaViolet).copy(alpha = if (active) 0.42f else 0.26f),
+                        (if (active) NovaViolet else AquaCyan).copy(alpha = if (active) 0.22f else 0.14f),
                         Color.Transparent,
                     ),
                     center = center,
@@ -273,28 +245,26 @@ fun AnimatedGlassCircleButton(
                 center = center,
                 radius = r * haloPulse,
             )
-            // Núcleo translúcido Midnight
             drawCircle(
                 color = containerColor,
                 radius = r - 3.dp.toPx(),
                 center = center,
             )
-            // Anillo giratorio Nova Violet ↔ Aqua Cyan
             rotate(degrees = ringDeg, pivot = center) {
                 drawCircle(
                     brush = Brush.sweepGradient(
                         colorStops = arrayOf(
-                            0.0f to NovaVioletSoft.copy(alpha = if (active) 0.95f else 0.56f),
-                            0.28f to NovaViolet.copy(alpha = if (active) 0.90f else 0.44f),
-                            0.55f to AquaCyan.copy(alpha = if (active) 0.95f else 0.58f),
-                            0.82f to AquaCyanSoft.copy(alpha = if (active) 0.92f else 0.50f),
-                            1.0f to NovaVioletSoft.copy(alpha = if (active) 0.95f else 0.56f),
+                            0.0f to NovaVioletSoft.copy(alpha = if (active) 1f else 0.82f),
+                            0.28f to NovaViolet.copy(alpha = if (active) 0.95f else 0.66f),
+                            0.55f to AquaCyan.copy(alpha = if (active) 1f else 0.86f),
+                            0.82f to AquaCyanSoft.copy(alpha = if (active) 0.96f else 0.78f),
+                            1.0f to NovaVioletSoft.copy(alpha = if (active) 1f else 0.82f),
                         ),
                         center = center,
                     ),
                     radius = r - 3.dp.toPx(),
                     center = center,
-                    style = Stroke(width = if (active) 1.9.dp.toPx() else 1.25.dp.toPx()),
+                    style = Stroke(width = if (active) 2.2.dp.toPx() else 1.65.dp.toPx()),
                 )
             }
         }
@@ -305,7 +275,7 @@ fun AnimatedGlassCircleButton(
             modifier = Modifier
                 .size(iconSizeDp)
                 .graphicsLayer {
-                    val iconPulse = if (active) 0.96f + (haloPulse - 0.9f) * 0.3f else 1f
+                    val iconPulse = clockPulse(clock.value, 0.95f, if (active) 1.09f else 1.03f, 2.4f)
                     scaleX = iconPulse
                     scaleY = iconPulse
                 },
@@ -324,18 +294,20 @@ fun AnimatedGlowIconBadge(
     iconSizeDp: Dp = 19.dp,
     tint: Color = AquaCyanSoft,
 ) {
-    val ringDeg = rememberNeonRingAngle(durationMs = 10500, label = "badge_ring")
-    val pulse = rememberAmbientPulse(minValue = 0.94f, maxValue = 1.07f, durationMs = 3900, label = "badge_pulse")
+    val clock = LocalAmbientClock.current
 
     Box(modifier = modifier.size(sizeDp), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val t = clock.value
+            val ringDeg = clockAngleDeg(t, 5.6f)
+            val pulse = clockPulse(t, 0.90f, 1.10f, 2.6f)
             val r = size.minDimension / 2f
             val center = Offset(size.width / 2f, size.height / 2f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        AquaCyan.copy(alpha = 0.24f),
-                        NovaViolet.copy(alpha = 0.14f),
+                        AquaCyan.copy(alpha = 0.34f),
+                        NovaViolet.copy(alpha = 0.22f),
                         Color.Transparent,
                     ),
                     center = center,
@@ -345,7 +317,7 @@ fun AnimatedGlowIconBadge(
                 radius = r * pulse,
             )
             drawCircle(
-                color = Color(0x70000A30),
+                color = Color(0x78000A30),
                 radius = r - 2.dp.toPx(),
                 center = center,
             )
@@ -357,7 +329,7 @@ fun AnimatedGlowIconBadge(
                     ),
                     radius = r - 2.dp.toPx(),
                     center = center,
-                    style = Stroke(width = 1.35.dp.toPx(), cap = StrokeCap.Round),
+                    style = Stroke(width = 1.65.dp.toPx(), cap = StrokeCap.Round),
                 )
             }
         }
@@ -365,13 +337,19 @@ fun AnimatedGlowIconBadge(
             imageVector = icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(iconSizeDp),
+            modifier = Modifier
+                .size(iconSizeDp)
+                .graphicsLayer {
+                    val p = clockPulse(clock.value, 0.94f, 1.06f, 2.6f)
+                    scaleX = p
+                    scaleY = p
+                },
         )
     }
 }
 
 /**
- * IconButton animado con halo giratorio discreto y rebote elástico al tocar.
+ * IconButton animado con halo giratorio discreto continuo y rebote elástico al tocar.
  */
 @Composable
 fun AnimatedGlowIconButton(
@@ -392,7 +370,7 @@ fun AnimatedGlowIconButton(
         animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
         label = "glow_icon_btn_scale",
     )
-    val ringDeg = rememberNeonRingAngle(durationMs = 9000, label = "glow_icon_ring")
+    val clock = LocalAmbientClock.current
 
     Box(
         modifier = modifier
@@ -407,24 +385,38 @@ fun AnimatedGlowIconButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        if (active || pressed) {
-            Canvas(modifier = Modifier.size(38.dp)) {
-                val r = size.minDimension / 2f
-                val center = Offset(size.width / 2f, size.height / 2f)
-                rotate(degrees = ringDeg, pivot = center) {
-                    drawCircle(
-                        brush = Brush.sweepGradient(
-                            listOf(
-                                AquaCyan.copy(alpha = 0.72f),
-                                NovaVioletSoft.copy(alpha = 0.68f),
-                                AquaCyanSoft.copy(alpha = 0.72f),
-                            ),
-                            center = center,
+        Canvas(modifier = Modifier.size(38.dp)) {
+            val t = clock.value
+            val ringDeg = clockAngleDeg(t, if (active) 3.8f else 6.4f)
+            val r = size.minDimension / 2f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            if (active || pressed) {
+                val p = clockPulse(t, 0.90f, 1.12f, 2.0f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(AquaCyan.copy(alpha = 0.34f), NovaViolet.copy(alpha = 0.20f), Color.Transparent),
+                        center = center,
+                        radius = r * p,
+                    ),
+                    center = center,
+                    radius = r * p,
+                )
+            }
+            rotate(degrees = ringDeg, pivot = center) {
+                drawCircle(
+                    brush = Brush.sweepGradient(
+                        listOf(
+                            AquaCyan.copy(alpha = if (active || pressed) 0.95f else 0.46f),
+                            NovaVioletSoft.copy(alpha = if (active || pressed) 0.90f else 0.38f),
+                            Color.Transparent,
+                            AquaCyanSoft.copy(alpha = if (active || pressed) 0.90f else 0.40f),
+                            AquaCyan.copy(alpha = if (active || pressed) 0.95f else 0.46f),
                         ),
-                        radius = r - 1.dp.toPx(),
-                        style = Stroke(width = 1.4.dp.toPx()),
-                    )
-                }
+                        center = center,
+                    ),
+                    radius = r - 1.5.dp.toPx(),
+                    style = Stroke(width = if (active || pressed) 1.75.dp.toPx() else 1.15.dp.toPx()),
+                )
             }
         }
         content()
@@ -553,11 +545,10 @@ fun AudioFormatBadge(
     modifier: Modifier = Modifier,
     accentColor: Color = NeonAqua,
 ) {
-    val borderBrush = rememberLiquidGlassBorderBrush(durationMs = 9500, alphaScale = 0.72f)
     Surface(
         shape = CircleShape,
         color = Color(0x70000A30),
-        modifier = modifier.border(0.9.dp, borderBrush, CircleShape),
+        modifier = modifier.animatedLiquidGlassBorder(CircleShape, widthDp = 1.0.dp, durationSec = 5.2f, alphaScale = 0.85f),
     ) {
         Text(
             text = label,
@@ -575,35 +566,32 @@ fun PlayingEqualizerBars(
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val transition = rememberInfiniteTransition(label = "eq_bars")
-    val bar1 by transition.animateFloat(
-        initialValue = 0.25f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
-        label = "b1",
-    )
-    val bar2 by transition.animateFloat(
-        initialValue = 0.85f, targetValue = 0.2f,
-        animationSpec = infiniteRepeatable(tween(340, easing = LinearEasing), RepeatMode.Reverse),
-        label = "b2",
-    )
-    val bar3 by transition.animateFloat(
-        initialValue = 0.4f, targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(tween(500, easing = LinearEasing), RepeatMode.Reverse),
-        label = "b3",
-    )
-    val heights = if (isPlaying) listOf(bar1, bar2, bar3) else listOf(0.35f, 0.35f, 0.35f)
-    Row(
-        modifier = modifier.height(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.Bottom,
+    val clock = LocalAmbientClock.current
+    Canvas(
+        modifier = modifier
+            .width(16.dp)
+            .height(16.dp),
     ) {
-        heights.forEach { frac ->
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height((16 * frac).dp)
-                    .clip(CircleShape)
-                    .background(Brush.verticalGradient(listOf(Color.White, color))),
+        val t = clock.value
+        val barW = 3.dp.toPx()
+        val gap = (size.width - barW * 3f) / 2f
+        val fracs = if (isPlaying) {
+            listOf(
+                0.28f + 0.72f * (0.5f + 0.5f * sin(t * 7.2f)),
+                0.25f + 0.75f * (0.5f + 0.5f * sin(t * 9.1f + 1.8f)),
+                0.28f + 0.70f * (0.5f + 0.5f * sin(t * 6.3f + 3.4f)),
+            )
+        } else {
+            listOf(0.35f, 0.35f, 0.35f)
+        }
+        fracs.forEachIndexed { idx, frac ->
+            val bh = size.height * frac
+            val x = idx * (barW + gap)
+            drawRoundRect(
+                brush = Brush.verticalGradient(listOf(Color.White, color)),
+                topLeft = Offset(x, size.height - bh),
+                size = androidx.compose.ui.geometry.Size(barW, bh),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW / 2f, barW / 2f),
             )
         }
     }
@@ -650,22 +638,24 @@ fun SongRow(
         )
     }
 
-    val animatedBorder = if (isCurrent) {
-        rememberLiquidGlassBorderBrush(durationMs = 6800, alphaScale = 1.05f)
-    } else {
-        Brush.horizontalGradient(listOf(FrostedBorder.copy(alpha = 0.30f), NovaVioletSoft.copy(alpha = 0.18f)))
-    }
+    val rowShape = RoundedCornerShape(18.dp)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .scale(scale)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(rowShape)
             .background(rowBg)
-            .border(
-                width = if (isCurrent) 1.2.dp else 0.75.dp,
-                brush = animatedBorder,
-                shape = RoundedCornerShape(18.dp),
+            .then(
+                if (isCurrent) {
+                    Modifier.animatedLiquidGlassBorder(rowShape, widthDp = 1.35.dp, durationSec = 4.6f, alphaScale = 1.05f)
+                } else {
+                    Modifier.border(
+                        width = 0.75.dp,
+                        brush = Brush.horizontalGradient(listOf(FrostedBorder.copy(alpha = 0.30f), NovaVioletSoft.copy(alpha = 0.18f))),
+                        shape = rowShape,
+                    )
+                }
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
@@ -772,13 +762,12 @@ fun SongRow(
                         modifier = Modifier.size(20.dp),
                     )
                 }
-                val menuBorder = rememberLiquidGlassBorderBrush(durationMs = 7000, alphaScale = 1f)
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                     modifier = Modifier
                         .background(FrostedGlassMenu)
-                        .border(1.1.dp, menuBorder, RoundedCornerShape(14.dp)),
+                        .animatedLiquidGlassBorder(RoundedCornerShape(14.dp), widthDp = 1.2.dp, durationSec = 4.8f, alphaScale = 1.0f),
                 ) {
                     DropdownMenuItem(
                         text = { Text("Reproducir ahora", color = Color.White) },
@@ -871,13 +860,13 @@ fun EmptyStateCard(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
-    val cardBorder = rememberLiquidGlassBorderBrush(durationMs = 9000, alphaScale = 0.9f)
+    val cardShape = RoundedCornerShape(24.dp)
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = cardShape,
         color = FrostedGlass,
         modifier = modifier
             .fillMaxWidth()
-            .border(1.1.dp, cardBorder, RoundedCornerShape(24.dp)),
+            .animatedLiquidGlassBorder(cardShape, widthDp = 1.2.dp, durationSec = 5.6f, alphaScale = 0.95f),
     ) {
         Column(
             modifier = Modifier.padding(24.dp),

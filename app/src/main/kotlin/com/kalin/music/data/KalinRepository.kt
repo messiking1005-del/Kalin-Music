@@ -244,6 +244,7 @@ class KalinRepository(private val context: Context) {
     suspend fun setAmbientGlowStrength(value: Float) = prefs.setAmbientGlowStrength(value)
     suspend fun setTextOutlineEnabled(enabled: Boolean) = prefs.setTextOutlineEnabled(enabled)
     suspend fun setShowAudioBadges(enabled: Boolean) = prefs.setShowAudioBadges(enabled)
+    suspend fun setTransitionStyle(style: com.kalin.music.data.db.ScreenTransitionStyle) = prefs.setTransitionStyle(style)
     suspend fun setSkipSilence(enabled: Boolean) = prefs.setSkipSilence(enabled)
     suspend fun setCrossfadeSeconds(seconds: Int) = prefs.setCrossfadeSeconds(seconds)
     suspend fun setLoudnessNormalize(enabled: Boolean) = prefs.setLoudnessNormalize(enabled)

@@ -62,7 +62,7 @@ import com.kalin.music.ui.components.EmptyStateCard
 import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.SectionHeader
 import com.kalin.music.ui.components.SongRow
-import com.kalin.music.ui.components.rememberLiquidGlassBorderBrush
+import com.kalin.music.ui.components.animatedLiquidGlassBorder
 import com.kalin.music.ui.theme.AquaAbyss
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedBorder
@@ -301,14 +301,14 @@ fun SearchScreen(
                     moods.chunked(2).forEach { pair ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             pair.forEach { (label, searchTerm, colors) ->
-                                val genreBorder = rememberLiquidGlassBorderBrush(durationMs = 9200, alphaScale = 0.78f)
+                                val genreShape = RoundedCornerShape(20.dp)
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(88.dp)
-                                        .clip(RoundedCornerShape(20.dp))
+                                        .clip(genreShape)
                                         .background(Brush.linearGradient(colors))
-                                        .border(1.0.dp, genreBorder, RoundedCornerShape(20.dp))
+                                        .animatedLiquidGlassBorder(genreShape, widthDp = 1.2.dp, durationSec = 5.4f, alphaScale = 0.9f)
                                         .clickable { onSubmitQuery(searchTerm) }
                                         .padding(14.dp),
                                 ) {
