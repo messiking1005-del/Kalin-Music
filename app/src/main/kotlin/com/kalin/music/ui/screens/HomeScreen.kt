@@ -26,9 +26,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +61,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kalin.music.R
+import com.kalin.music.data.db.AppVisualStyle
 import com.kalin.music.data.db.PlaylistWithSongs
 import com.kalin.music.data.db.SongEntity
 import com.kalin.music.data.online.YouTubeChannelInfo
@@ -71,6 +74,7 @@ import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.SectionHeader
 import com.kalin.music.ui.components.SongRow
 import com.kalin.music.ui.components.animatedLiquidGlassBorder
+import com.kalin.music.ui.components.glassMeshFinish
 import com.kalin.music.ui.theme.AquaAbyss
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedBorder
@@ -92,6 +96,8 @@ fun HomeScreen(
     selectedMood: String,
     playback: PlaybackUiState,
     showAudioBadges: Boolean,
+    visualStyle: AppVisualStyle,
+    onToggleVisualStyle: () -> Unit,
     onSelectMood: (String) -> Unit,
     onRetryTrending: () -> Unit,
     onRetryCreatorChannel: () -> Unit,
@@ -137,7 +143,11 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     AsyncImage(
                         model = R.drawable.img_kalin_logo,
                         contentDescription = "Logo Kalin Music 503",
@@ -165,12 +175,26 @@ fun HomeScreen(
                         )
                     }
                 }
-                AnimatedGlassCircleButton(
-                    icon = Icons.Rounded.Equalizer,
-                    contentDescription = "Abrir ecualizador",
-                    onClick = onOpenEqualizer,
-                    modifier = Modifier.testTag("home_eq_button"),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val isMesh = visualStyle == AppVisualStyle.MESH_GLASS_GRAIN
+                    AnimatedGlassCircleButton(
+                        icon = if (isMesh) Icons.Rounded.Restore else Icons.Rounded.AutoAwesome,
+                        contentDescription = if (isMesh) "Volver al estilo clásico" else "Activar estilo Mesh Grain",
+                        onClick = onToggleVisualStyle,
+                        active = isMesh,
+                        tint = if (isMesh) NeonAqua else Color.White,
+                        modifier = Modifier.testTag("home_visual_style_toggle"),
+                    )
+                    AnimatedGlassCircleButton(
+                        icon = Icons.Rounded.Equalizer,
+                        contentDescription = "Abrir ecualizador",
+                        onClick = onOpenEqualizer,
+                        modifier = Modifier.testTag("home_eq_button"),
+                    )
+                }
             }
         }
 

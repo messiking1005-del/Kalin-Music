@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kalin.music.data.db.LibraryFilter
 import com.kalin.music.data.db.SongEntity
 import com.kalin.music.data.online.YouTubeMusicClient
 import com.kalin.music.ui.KalinViewModel
@@ -76,6 +78,7 @@ import com.kalin.music.ui.components.ImportPlaylistDialog
 import com.kalin.music.ui.components.LocalAmbientClock
 import com.kalin.music.ui.components.LocalGlowIntensity
 import com.kalin.music.ui.components.LocalTextOutlineEnabled
+import com.kalin.music.ui.components.LocalVisualStyle
 import com.kalin.music.ui.components.PlaylistEditorDialog
 import com.kalin.music.ui.components.ScreenTransitionContainer
 import com.kalin.music.ui.components.SleepTimerDialog
@@ -211,6 +214,7 @@ private fun KalinRoot(viewModel: KalinViewModel) {
             LocalAmbientClock provides ambientClock,
             LocalGlowIntensity provides settings.ambientGlowStrength,
             LocalTextOutlineEnabled provides settings.textOutlineEnabled,
+            LocalVisualStyle provides settings.visualStyle,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 // Reproductor oficial YouTube IFrame API (audio en segundo plano O video oficial visible sin reiniciar)
@@ -355,7 +359,12 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                             contentBottomPadding = bottomPadding,
                                         )
                                     } else {
-                                        activePlaylistId = null
+                                        Box(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            CircularProgressIndicator(color = ElectricCyan)
+                                        }
                                     }
                                 }
 
@@ -422,6 +431,7 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                     onSetTextOutlineEnabled = viewModel::setTextOutlineEnabled,
                                     onSetShowAudioBadges = viewModel::setShowAudioBadges,
                                     onSetTransitionStyle = viewModel::setTransitionStyle,
+                                    onSetVisualStyle = viewModel::setVisualStyle,
                                     onSetSkipSilence = viewModel::setSkipSilence,
                                     onSetCrossfadeSeconds = viewModel::setCrossfadeSeconds,
                                     onSetLoudnessNormalize = viewModel::setLoudnessNormalize,
@@ -464,6 +474,8 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                     selectedMood = selectedMood,
                                     playback = playback,
                                     showAudioBadges = settings.showAudioBadges,
+                                    visualStyle = settings.visualStyle,
+                                    onToggleVisualStyle = viewModel::toggleVisualStyle,
                                     onSelectMood = viewModel::setHomeMood,
                                     onRetryTrending = { viewModel.refreshOnlineTrending() },
                                     onRetryCreatorChannel = { viewModel.refreshCreatorChannel() },
@@ -656,6 +668,8 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                     onImport = { url ->
                         viewModel.importPlaylistFromUrl(url) { newPlaylistId ->
                             showImportPlaylist = false
+                            currentTab = TopTab.LIBRARY
+                            viewModel.setLibraryFilter(LibraryFilter.PLAYLISTS)
                             activePlaylistId = newPlaylistId
                         }
                     },

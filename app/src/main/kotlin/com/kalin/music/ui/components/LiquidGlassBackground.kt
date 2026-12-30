@@ -4,11 +4,16 @@ import android.graphics.Paint as AndroidPaint
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -177,11 +182,45 @@ fun LiquidGlassBackground(
     mode: LiquidGlassMode = LiquidGlassMode.AMBIENT,
     modifier: Modifier = Modifier,
 ) {
+    val visualStyle = LocalVisualStyle.current
+    val meshAlpha by animateFloatAsState(
+        targetValue = if (visualStyle == com.kalin.music.data.db.AppVisualStyle.MESH_GLASS_GRAIN) 1f else 0f,
+        animationSpec = tween(durationMillis = 480),
+        label = "visual_style_fade",
+    )
+
+    val isLyricsMode = mode == LiquidGlassMode.MIDNIGHT_LYRICS
+
+    Box(modifier = modifier.fillMaxSize()) {
+        if (meshAlpha < 0.999f) {
+            ClassicLiquidGlassCanvas(
+                themeMode = themeMode,
+                isLyricsMode = isLyricsMode,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (meshAlpha > 0.001f) {
+            MeshGrainBackground(
+                themeMode = themeMode,
+                isLyricsMode = isLyricsMode,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(meshAlpha),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ClassicLiquidGlassCanvas(
+    themeMode: ThemeMode,
+    isLyricsMode: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val glowStrength = LocalGlowIntensity.current.coerceIn(0.25f, 1f)
     val clock = LocalAmbientClock.current
 
     val isDarker = themeMode == ThemeMode.PURE_BLACK
-    val isLyricsMode = mode == LiquidGlassMode.MIDNIGHT_LYRICS
 
     val shader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

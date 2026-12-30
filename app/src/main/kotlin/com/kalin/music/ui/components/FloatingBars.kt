@@ -137,6 +137,12 @@ fun FloatingMiniPlayer(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .shadow(16.dp, miniShape, ambientColor = MidnightLyricsBase, spotColor = NovaViolet.copy(alpha = 0.55f))
+            .glassMeshFinish(
+                shape = miniShape,
+                cornerRadiusDp = 24.dp,
+                highlightAlpha = 0.15f,
+                rimAlpha = 0.34f,
+            )
             .animatedLiquidGlassBorder(
                 shape = miniShape,
                 widthDp = 1.35.dp,
@@ -288,6 +294,12 @@ fun FloatingPillNavBar(
                 .fillMaxWidth()
                 .height(64.dp)
                 .shadow(16.dp, CircleShape, ambientColor = MidnightLyricsBase, spotColor = AquaCyan.copy(alpha = 0.45f))
+                .glassMeshFinish(
+                    shape = CircleShape,
+                    cornerRadiusDp = 32.dp,
+                    highlightAlpha = 0.16f,
+                    rimAlpha = 0.34f,
+                )
                 .animatedLiquidGlassBorder(
                     shape = CircleShape,
                     widthDp = 1.35.dp,

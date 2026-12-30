@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Button
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kalin.music.R
+import com.kalin.music.data.db.AppVisualStyle
 import com.kalin.music.data.db.ScreenTransitionStyle
 import com.kalin.music.data.db.ThemeMode
 import com.kalin.music.data.prefs.UserSettings
@@ -61,6 +63,7 @@ import com.kalin.music.ui.components.AnimatedGlowIconBadge
 import com.kalin.music.ui.components.GlowingOutlinedText
 import com.kalin.music.ui.components.formatBytes
 import com.kalin.music.ui.components.animatedLiquidGlassBorder
+import com.kalin.music.ui.components.glassMeshFinish
 import com.kalin.music.ui.theme.AquaAbyss
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedBorder
@@ -82,6 +85,7 @@ fun SettingsScreen(
     onSetTextOutlineEnabled: (Boolean) -> Unit,
     onSetShowAudioBadges: (Boolean) -> Unit,
     onSetTransitionStyle: (ScreenTransitionStyle) -> Unit,
+    onSetVisualStyle: (AppVisualStyle) -> Unit,
     onSetSkipSilence: (Boolean) -> Unit,
     onSetCrossfadeSeconds: (Int) -> Unit,
     onSetLoudnessNormalize: (Boolean) -> Unit,
@@ -162,6 +166,58 @@ fun SettingsScreen(
                             ),
                             modifier = Modifier.testTag("theme_chip_${mode.name.lowercase()}"),
                         )
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Estilo visual",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                    )
+                    Text(
+                        text = "Alterna entre el fondo prisma líquido clásico y el nuevo Glassmorphism Gradient Mesh con textura Grain.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFFD4E2EE),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppVisualStyle.entries.forEach { style ->
+                            val selected = settings.visualStyle == style
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSetVisualStyle(style) },
+                                label = { Text(style.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = Color(0x30FFFFFF),
+                                    labelColor = Color.White,
+                                    selectedContainerColor = Color.White,
+                                    selectedLabelColor = AquaAbyss,
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = FrostedBorder.copy(alpha = 0.45f),
+                                    selectedBorderColor = Color.White,
+                                ),
+                                modifier = Modifier.testTag("visual_style_chip_${style.name.lowercase()}"),
+                            )
+                        }
+                    }
+                    if (settings.visualStyle == AppVisualStyle.MESH_GLASS_GRAIN) {
+                        OutlinedButton(
+                            onClick = { onSetVisualStyle(AppVisualStyle.LIQUID_CLASSIC) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("revert_to_classic_style_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Restore,
+                                contentDescription = null,
+                                tint = NeonAqua,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Volver al diseño clásico", color = Color.White)
+                        }
                     }
                 }
                 SettingsToggleRow(
@@ -479,6 +535,12 @@ private fun SettingsCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
+            .glassMeshFinish(
+                shape = cardShape,
+                cornerRadiusDp = 24.dp,
+                highlightAlpha = 0.13f,
+                rimAlpha = 0.28f,
+            )
             .animatedLiquidGlassBorder(cardShape, widthDp = 1.2.dp, durationSec = 5.6f, alphaScale = 0.95f),
     ) {
         Column(

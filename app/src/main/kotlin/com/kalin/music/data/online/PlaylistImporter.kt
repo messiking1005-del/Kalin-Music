@@ -17,6 +17,7 @@ import org.xmlpull.v1.XmlPullParserFactory
 import java.io.StringReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLDecoder
 import kotlin.math.abs
 
 enum class PlaylistSource(val label: String) {
@@ -39,33 +40,55 @@ private data class SeedTrack(val title: String, val artist: String)
 
 /**
  * Importador real de playlists públicas desde:
- * - YouTube / YouTube Music (`playlist?list=...` o ID `PL...` / `OLAK5uy_...`)
- * - Spotify (`open.spotify.com/playlist/...` o `spotify:playlist:...`)
- * - Apple Music (`music.apple.com/.../playlist/...`)
+ * - YouTube / YouTube Music (`playlist?list=...`, `watch?v=...&list=...`, o ID `PL...` / `OLAK5uy_...` / `VL...`)
+ * - Spotify (`open.spotify.com/playlist/...`, `open.spotify.com/embed/playlist/...`, `spotify.link/...`, `spoti.fi/...`, `spotify:playlist:...`)
+ * - Apple Music (`music.apple.com/.../playlist/...`, `apple.co/...`)
  *
- * No requiere API keys ni inicio de sesión: lee los datos públicos de la playlist
- * y, para Spotify y Apple Music, empareja cada canción con su versión reproducible
- * en YouTube Music (`ytmusic://`).
+ * Acepta también texto completo compartido desde apps (extrae automáticamente el primer enlace).
+ * No requiere API keys ni inicio de sesión: lee los datos públicos de la playlist y, para Spotify
+ * y Apple Music, empareja cada canción con su versión reproducible en YouTube Music (`ytmusic://`).
  */
 object PlaylistImporter {
 
     private const val YT_MUSIC_BROWSE = "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false"
+    private const val YT_MUSIC_NEXT = "https://music.youtube.com/youtubei/v1/next?prettyPrint=false"
     private const val YT_WEB_BROWSE = "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false"
     private const val WEB_USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
     private const val MAX_TRACKS = 100
+    private const val MAX_REDIRECTS = 8
 
     private val json = Json { ignoreUnknownKeys = true }
     private val durationRegex = Regex("""^\d{1,2}:\d{2}(:\d{2})?$""")
+    private val httpUrlRegex = Regex("""https?://[^\s<>"'()]+""")
     private val listIdParamRegex = Regex("""[?&]list=([A-Za-z0-9_-]+)""")
-    private val rawListIdRegex = Regex("""^(PL|OLAK5uy_|RD|UU|FL)[A-Za-z0-9_-]{8,}$""")
-    private val spotifyIdRegex = Regex("""open\.spotify\.com/(?:intl-[a-z-]+/)?playlist/([A-Za-z0-9]+)""")
+    private val rawListIdRegex = Regex("""^(VL)?(PL|OLAK5uy_|RDCLAK5uy_|RD|UU|FL)[A-Za-z0-9_-]{8,}$""")
+    private val privateYtLists = setOf("LM", "LL", "WL", "SE", "HISTORY")
+    private val spotifyIdRegex =
+        Regex("""open\.spotify\.com/(?:intl-[a-z-]+/)?(?:embed/)?playlist/([A-Za-z0-9]+)""")
     private val spotifyUriRegex = Regex("""spotify:playlist:([A-Za-z0-9]+)""")
-    private val nextDataRegex = Regex("""<script\s+id="__NEXT_DATA__"\s+type="application/json"[^>]*>([\s\S]*?)</script>""")
-    private val ldJsonRegex = Regex("""<script\s+type="application/ld\+json"[^>]*>([\s\S]*?)</script>""")
-    private val serializedServerDataRegex = Regex("""<script\s+type="application/json"\s+id="serialized-server-data"[^>]*>([\s\S]*?)</script>""")
-    private val ogTitleRegex = Regex("""<meta\s+(?:property|name)="og:title"\s+content="([^"]+)"""")
-    private val ogImageRegex = Regex("""<meta\s+(?:property|name)="og:image"\s+content="([^"]+)"""")
+    private val nextDataRegex =
+        Regex("""<script[^>]*\bid=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)</script>""", RegexOption.IGNORE_CASE)
+    private val ldJsonRegex =
+        Regex("""<script[^>]*\btype=["']application/ld\+json["'][^>]*>([\s\S]*?)</script>""", RegexOption.IGNORE_CASE)
+    private val serializedServerDataRegex =
+        Regex("""<script[^>]*\bid=["']serialized-server-data["'][^>]*>([\s\S]*?)</script>""", RegexOption.IGNORE_CASE)
+    private val ogTitleRegex =
+        Regex("""<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val ogTitleRevRegex =
+        Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:title["']""", RegexOption.IGNORE_CASE)
+    private val ogImageRegex =
+        Regex("""<meta[^>]+(?:property|name)=["']og:image["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val ogImageRevRegex =
+        Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:image["']""", RegexOption.IGNORE_CASE)
+    private val ogUrlRegex =
+        Regex("""<meta[^>]+property=["']og:url["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val metaRefreshRegex =
+        Regex("""<meta[^>]+http-equiv=["']refresh["'][^>]+content=["'][^"']*url=([^"'>\s]+)""", RegexOption.IGNORE_CASE)
+    private val ignoredMetaWords = setOf(
+        "canción", "cancion", "song", "video", "vídeo", "sencillo", "single",
+        "álbum", "album", "ep", "podcast", "episodio", "episode", "lista", "playlist",
+    )
 
     private val aquaPalette = listOf(
         0xFF00C9C9L,
@@ -75,15 +98,31 @@ object PlaylistImporter {
         0xFF7C3AEDL,
     )
 
-    fun detectSource(rawUrl: String): PlaylistSource {
-        val clean = rawUrl.trim()
+    /** Extrae el primer enlace HTTP/URI de un texto compartido (o devuelve el texto limpio). */
+    fun extractCandidateLink(rawInput: String): String {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return ""
+        val spotifyUri = Regex("""spotify:playlist:[A-Za-z0-9]+""").find(trimmed)?.value
+        if (spotifyUri != null) return spotifyUri
+        val foundUrl = httpUrlRegex.find(trimmed)?.value
+            ?.trimEnd('.', ',', ';', ')', ']', '}')
+        return foundUrl ?: trimmed
+    }
+
+    fun detectSource(rawInput: String): PlaylistSource {
+        val clean = extractCandidateLink(rawInput)
         val lower = clean.lowercase()
         return when {
-            lower.contains("spotify.com/playlist") || lower.startsWith("spotify:playlist:") ->
+            lower.contains("open.spotify.com/") ||
+                lower.contains("spotify.link/") ||
+                lower.contains("spoti.fi/") ||
+                lower.startsWith("spotify:playlist:") ->
                 PlaylistSource.SPOTIFY
-            lower.contains("music.apple.com") && lower.contains("/playlist/") ->
+            lower.contains("music.apple.com/") || lower.contains("apple.co/") ->
                 PlaylistSource.APPLE_MUSIC
-            lower.contains("youtube.com") || lower.contains("youtu.be") || rawListIdRegex.matches(clean) ->
+            lower.contains("youtube.com/") ||
+                lower.contains("youtu.be/") ||
+                rawListIdRegex.matches(clean) ->
                 PlaylistSource.YOUTUBE
             else -> PlaylistSource.UNKNOWN
         }
@@ -93,19 +132,38 @@ object PlaylistImporter {
         rawUrl: String,
         onProgress: (String) -> Unit = {},
     ): Result<ImportedPlaylistResult> = withContext(Dispatchers.IO) {
-        val url = rawUrl.trim()
-        if (url.isEmpty()) {
-            return@withContext Result.failure(IllegalArgumentException("Pega un enlace de playlist primero."))
+        val candidate = extractCandidateLink(rawUrl)
+        if (candidate.isEmpty()) {
+            return@withContext Result.failure(
+                IllegalArgumentException("Pega un enlace de playlist primero.")
+            )
         }
         runCatching {
-            when (detectSource(url)) {
-                PlaylistSource.YOUTUBE -> importYouTubePlaylist(url, onProgress)
-                PlaylistSource.SPOTIFY -> importSpotifyPlaylist(url, onProgress)
-                PlaylistSource.APPLE_MUSIC -> importAppleMusicPlaylist(url, onProgress)
-                PlaylistSource.UNKNOWN ->
-                    error("Enlace no reconocido. Usa un link público de YouTube, YouTube Music, Spotify o Apple Music.")
+            // Resolver enlaces cortos (spotify.link, spoti.fi, apple.co, youtu.be) si aplica
+            val resolved = if (shouldResolveShortLink(candidate)) {
+                onProgress("Resolviendo enlace...")
+                resolveFinalUrl(candidate)
+            } else {
+                candidate
+            }
+
+            when (detectSource(resolved)) {
+                PlaylistSource.YOUTUBE -> importYouTubePlaylist(resolved, onProgress)
+                PlaylistSource.SPOTIFY -> importSpotifyPlaylist(resolved, onProgress)
+                PlaylistSource.APPLE_MUSIC -> importAppleMusicPlaylist(resolved, onProgress)
+                PlaylistSource.UNKNOWN -> error(
+                    "Enlace no reconocido. Usa un link público de YouTube, YouTube Music, Spotify o Apple Music."
+                )
             }
         }
+    }
+
+    private fun shouldResolveShortLink(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains("spotify.link/") ||
+            lower.contains("spoti.fi/") ||
+            lower.contains("apple.co/") ||
+            (lower.contains("youtu.be/") && !lower.contains("list="))
     }
 
     // ------------------------------------------------------------
@@ -117,14 +175,19 @@ object PlaylistImporter {
     ): ImportedPlaylistResult {
         val listId = extractYouTubeListId(rawUrl)
             ?: error("No se encontró el ID de la playlist de YouTube (debe incluir ?list=...).")
+        if (listId.uppercase() in privateYtLists) {
+            error("Esa lista es privada de tu cuenta (ej. Me gusta / Ver más tarde). Usa una playlist pública o no listada.")
+        }
+
         onProgress("Leyendo playlist de YouTube...")
 
-        val browseId = if (listId.startsWith("VL")) listId else "VL$listId"
+        val cleanListId = listId.removePrefix("VL")
+        val browseId = "VL$cleanListId"
         var title = "Playlist de YouTube"
         var artworkUrl: String? = null
         val songs = LinkedHashMap<String, SongEntity>()
 
-        // 1. YouTube Music InnerTube browse
+        // 1. YouTube Music InnerTube browse (funciona en la mayoría de playlists públicas PL...)
         runCatching {
             val payload = JsonObject(
                 mapOf(
@@ -141,7 +204,27 @@ object PlaylistImporter {
             walkResponsiveItems(root, title, songs)
         }
 
-        // 2. Respaldo: YouTube Web InnerTube browse (playlistVideoRenderer)
+        // 2. Respaldo sólido: YouTube Music /youtubei/v1/next (playlistPanelVideoRenderer)
+        if (songs.isEmpty()) {
+            runCatching {
+                val payload = JsonObject(
+                    mapOf(
+                        "context" to JsonObject(mapOf("client" to buildClient("WEB_REMIX", "1.20250317.01.00"))),
+                        "playlistId" to JsonPrimitive(cleanListId),
+                        "isAudioOnly" to JsonPrimitive(true),
+                    )
+                ).toString()
+                val body = postJson(YT_MUSIC_NEXT, payload, origin = "https://music.youtube.com")
+                val root = json.parseToJsonElement(body)
+                extractYouTubePlaylistHeader(root)?.let { (t, img) ->
+                    if (!t.isNullOrBlank()) title = t
+                    if (!img.isNullOrBlank()) artworkUrl = img
+                }
+                walkPanelVideoRenderers(root, title, songs)
+            }
+        }
+
+        // 3. Respaldo: YouTube Web InnerTube browse (playlistVideoRenderer)
         if (songs.isEmpty()) {
             runCatching {
                 val payload = JsonObject(
@@ -160,17 +243,20 @@ object PlaylistImporter {
             }
         }
 
-        // 3. Respaldo: RSS público de playlist de YouTube
+        // 4. Respaldo: RSS público de playlist de YouTube
         if (songs.isEmpty()) {
             runCatching {
-                val (rssTitle, rssSongs) = fetchYouTubePlaylistRss(listId)
+                val (rssTitle, rssSongs) = fetchYouTubePlaylistRss(cleanListId)
                 if (!rssTitle.isNullOrBlank()) title = rssTitle
                 rssSongs.forEach { songs.putIfAbsent(it.id, it) }
             }
         }
 
         if (songs.isEmpty()) {
-            error("No se pudieron leer canciones. Asegúrate de que la playlist sea pública o no esté listada.")
+            error(
+                "No se pudieron leer canciones de esta playlist. " +
+                    "Verifica que sea pública o no listada (las listas automáticas o privadas de YouTube no se pueden importar)."
+            )
         }
 
         val list = songs.values.take(MAX_TRACKS)
@@ -187,7 +273,9 @@ object PlaylistImporter {
     private fun extractYouTubeListId(raw: String): String? {
         val cleaned = raw.trim()
         if (rawListIdRegex.matches(cleaned)) return cleaned
+        val decoded = runCatching { URLDecoder.decode(cleaned, "UTF-8") }.getOrDefault(cleaned)
         return listIdParamRegex.find(cleaned)?.groupValues?.getOrNull(1)
+            ?: listIdParamRegex.find(decoded)?.groupValues?.getOrNull(1)
     }
 
     private fun extractYouTubePlaylistHeader(root: JsonElement): Pair<String?, String?>? {
@@ -207,6 +295,11 @@ object PlaylistImporter {
                     }
                     el["playlistMetadataRenderer"]?.jsonObjectOrNull()?.let { h ->
                         h.stringAt("title")?.takeIf { it.isNotBlank() }?.let { foundTitle = it }
+                    }
+                    el["playlistPanelRenderer"]?.jsonObjectOrNull()?.let { h ->
+                        if (foundTitle == null) {
+                            h.stringAt("title")?.takeIf { it.isNotBlank() }?.let { foundTitle = it }
+                        }
                     }
                     el["pageHeaderViewModel"]?.jsonObjectOrNull()?.let { h ->
                         h["title"]?.jsonObjectOrNull()?.get("dynamicTextViewModel")?.jsonObjectOrNull()
@@ -242,32 +335,79 @@ object PlaylistImporter {
     }
 
     private fun parseMusicResponsiveItem(item: JsonObject, playlistTitle: String): SongEntity? {
+        val flex = item["flexColumns"]?.jsonArrayOrNull().orEmpty()
         val videoId = item["playlistItemData"]?.jsonObjectOrNull()?.stringAt("videoId")
             ?: item["overlay"]?.jsonObjectOrNull()?.get("musicItemThumbnailOverlayRenderer")?.jsonObjectOrNull()
                 ?.get("content")?.jsonObjectOrNull()?.get("musicPlayButtonRenderer")?.jsonObjectOrNull()
                 ?.get("playNavigationEndpoint")?.jsonObjectOrNull()?.get("watchEndpoint")?.jsonObjectOrNull()
                 ?.stringAt("videoId")
+            ?: flex.firstOrNull()?.jsonObjectOrNull()
+                ?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObjectOrNull()
+                ?.get("text")?.jsonObjectOrNull()?.get("runs")?.jsonArrayOrNull()
+                ?.firstNotNullOfOrNull {
+                    it.jsonObjectOrNull()?.get("navigationEndpoint")?.jsonObjectOrNull()
+                        ?.get("watchEndpoint")?.jsonObjectOrNull()?.stringAt("videoId")
+                }
             ?: return null
         if (videoId.length < 6) return null
 
-        val flex = item["flexColumns"]?.jsonArrayOrNull().orEmpty()
         val title = flex.getOrNull(0)?.jsonObjectOrNull()
             ?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObjectOrNull()
             ?.get("text")?.jsonObjectOrNull()?.runsText().orEmpty()
         if (title.isBlank()) return null
 
-        val artist = flex.getOrNull(1)?.jsonObjectOrNull()
+        val subtitleRuns = flex.getOrNull(1)?.jsonObjectOrNull()
             ?.get("musicResponsiveListItemFlexColumnRenderer")?.jsonObjectOrNull()
-            ?.get("text")?.jsonObjectOrNull()?.runsText()
-            ?.split("•")?.firstOrNull()?.trim().orEmpty()
-            .ifBlank { "Artista de YouTube" }
-        val durationText = item["fixedColumns"]?.jsonArrayOrNull()?.firstOrNull()?.jsonObjectOrNull()
+            ?.get("text")?.jsonObjectOrNull()?.runsList().orEmpty()
+        val fixedRuns = item["fixedColumns"]?.jsonArrayOrNull()?.firstOrNull()?.jsonObjectOrNull()
             ?.get("musicResponsiveListItemFixedColumnRenderer")?.jsonObjectOrNull()
-            ?.get("text")?.jsonObjectOrNull()?.runsText().orEmpty().trim()
-        val durationMs = if (durationRegex.matches(durationText)) parseDurationMs(durationText) else 0L
+            ?.get("text")?.jsonObjectOrNull()?.runsList().orEmpty()
+
+        val (artist, album, durationMs) = parseSubtitleMeta(
+            if (fixedRuns.isNotEmpty()) subtitleRuns + " • " + fixedRuns else subtitleRuns,
+            defaultAlbum = playlistTitle,
+        )
         val thumb = item["thumbnail"]?.jsonObjectOrNull()?.bestNestedThumbUrl()
             ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
-        return buildSong(videoId, title, artist, playlistTitle, durationMs, thumb)
+        return buildSong(videoId, title, artist, album, durationMs, thumb)
+    }
+
+    private fun walkPanelVideoRenderers(
+        el: JsonElement,
+        playlistTitle: String,
+        out: LinkedHashMap<String, SongEntity>,
+    ) {
+        if (out.size >= MAX_TRACKS) return
+        when (el) {
+            is JsonObject -> {
+                el["playlistPanelVideoRenderer"]?.jsonObjectOrNull()?.let { vr ->
+                    val vid = vr.stringAt("videoId")
+                        ?: vr["navigationEndpoint"]?.jsonObjectOrNull()
+                            ?.get("watchEndpoint")?.jsonObjectOrNull()?.stringAt("videoId")
+                    val ttl = vr["title"]?.jsonObjectOrNull()?.let {
+                        it.runsText().ifBlank { it.stringAt("simpleText").orEmpty() }
+                    }.orEmpty()
+                    if (vid != null && vid.length >= 6 && ttl.isNotBlank()) {
+                        val bylineRuns = vr["shortBylineText"]?.jsonObjectOrNull()?.runsList()
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: vr["longBylineText"]?.jsonObjectOrNull()?.runsList().orEmpty()
+                        val lenStr = vr["lengthText"]?.jsonObjectOrNull()?.let {
+                            it.stringAt("simpleText") ?: it.runsText()
+                        }.orEmpty().trim()
+                        val (artist, album, durMs) = parseSubtitleMeta(
+                            if (lenStr.isNotBlank()) bylineRuns + listOf(" • ", lenStr) else bylineRuns,
+                            defaultAlbum = playlistTitle,
+                        )
+                        val thumb = vr["thumbnail"]?.jsonObjectOrNull()?.bestNestedThumbUrl()
+                            ?: "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
+                        out.putIfAbsent("yt_$vid", buildSong(vid, ttl, artist, album, durMs, thumb))
+                    }
+                }
+                el.values.forEach { walkPanelVideoRenderers(it, playlistTitle, out) }
+            }
+            is JsonArray -> el.forEach { walkPanelVideoRenderers(it, playlistTitle, out) }
+            else -> Unit
+        }
     }
 
     private fun walkPlaylistVideoRenderers(
@@ -366,7 +506,7 @@ object PlaylistImporter {
     ): ImportedPlaylistResult {
         val playlistId = spotifyIdRegex.find(rawUrl)?.groupValues?.getOrNull(1)
             ?: spotifyUriRegex.find(rawUrl)?.groupValues?.getOrNull(1)
-            ?: error("No se pudo leer el ID de la playlist de Spotify.")
+            ?: error("No se pudo leer el ID de la playlist de Spotify. Asegúrate de copiar el enlace completo de la playlist.")
 
         onProgress("Leyendo playlist de Spotify...")
         val html = getText("https://open.spotify.com/embed/playlist/$playlistId")
@@ -381,33 +521,54 @@ object PlaylistImporter {
             ?.get("entity")?.jsonObjectOrNull()
             ?: error("Spotify no devolvió datos para esta playlist (puede ser privada o no existir).")
 
-        val title = entity.stringAt("title") ?: entity.stringAt("name") ?: "Playlist de Spotify"
+        val title = entity.stringAt("title") ?: entity.stringAt("name")
+            ?: extractMeta(html, ogTitleRegex, ogTitleRevRegex)
+            ?: "Playlist de Spotify"
         val coverUrl = entity["coverArt"]?.jsonObjectOrNull()
             ?.get("sources")?.jsonArrayOrNull()
             ?.mapNotNull { it.jsonObjectOrNull()?.stringAt("url") }
             ?.lastOrNull()
-            ?: ogImageRegex.find(html)?.groupValues?.getOrNull(1)?.decodeHtmlEntities()
+            ?: extractMeta(html, ogImageRegex, ogImageRevRegex)
 
-        val seeds = entity["trackList"]?.jsonArrayOrNull().orEmpty().mapNotNull { item ->
-            val obj = item.jsonObjectOrNull() ?: return@mapNotNull null
+        val seeds = LinkedHashMap<String, SeedTrack>()
+        // Formato principal del embed de Spotify: entity.trackList
+        entity["trackList"]?.jsonArrayOrNull().orEmpty().forEach { item ->
+            val obj = item.jsonObjectOrNull() ?: return@forEach
             val t = obj.stringAt("title")?.trim().orEmpty()
-            val a = obj.stringAt("subtitle")?.trim().orEmpty()
-                .replace('\u00A0', ' ')
-            if (t.isNotBlank()) SeedTrack(t, a) else null
-        }.take(MAX_TRACKS)
-
+            val a = obj.stringAt("subtitle")?.replace('\u00A0', ' ')?.trim().orEmpty()
+            if (t.isNotBlank()) {
+                seeds.putIfAbsent("${t.lowercase()}|${a.lowercase()}", SeedTrack(t, a))
+            }
+        }
+        // Formato alternativo: entity.tracks.items
         if (seeds.isEmpty()) {
+            entity["tracks"]?.jsonObjectOrNull()?.get("items")?.jsonArrayOrNull().orEmpty().forEach { item ->
+                val track = item.jsonObjectOrNull()?.get("track")?.jsonObjectOrNull()
+                    ?: item.jsonObjectOrNull()
+                    ?: return@forEach
+                val t = track.stringAt("name")?.trim().orEmpty()
+                val a = track["artists"]?.jsonArrayOrNull()
+                    ?.mapNotNull { it.jsonObjectOrNull()?.stringAt("name")?.trim() }
+                    ?.joinToString(", ").orEmpty()
+                if (t.isNotBlank()) {
+                    seeds.putIfAbsent("${t.lowercase()}|${a.lowercase()}", SeedTrack(t, a))
+                }
+            }
+        }
+
+        val seedList = seeds.values.take(MAX_TRACKS)
+        if (seedList.isEmpty()) {
             error("La playlist de Spotify está vacía o es privada.")
         }
 
-        val (matched, unmatched) = matchSeedsOnYouTubeMusic(seeds, onProgress)
+        val (matched, unmatched) = matchSeedsOnYouTubeMusic(seedList, onProgress)
         if (matched.isEmpty()) {
-            error("Se encontraron ${seeds.size} canciones en Spotify, pero no se pudieron emparejar en YouTube Music.")
+            error("Se encontraron ${seedList.size} canciones en Spotify, pero no se pudieron emparejar en YouTube Music.")
         }
         return ImportedPlaylistResult(
             title = title,
             description = buildString {
-                append("Importada desde Spotify (${matched.size} de ${seeds.size})")
+                append("Importada desde Spotify (${matched.size} de ${seedList.size})")
                 if (unmatched > 0) append(" • $unmatched sin coincidencia")
             },
             artworkUrl = coverUrl ?: matched.firstOrNull()?.artworkUri,
@@ -418,48 +579,62 @@ object PlaylistImporter {
     }
 
     // ------------------------------------------------------------
-    // APPLE MUSIC (HTML público ld+json / serialized-server-data)
+    // APPLE MUSIC (serialized-server-data con artistName real + respaldo ld+json)
     // ------------------------------------------------------------
     private suspend fun importAppleMusicPlaylist(
         rawUrl: String,
         onProgress: (String) -> Unit,
     ): ImportedPlaylistResult {
+        if (!rawUrl.contains("/playlist/", ignoreCase = true)) {
+            error("El enlace de Apple Music debe ser de una playlist (que incluya /playlist/...).")
+        }
         onProgress("Leyendo playlist de Apple Music...")
         val html = getText(rawUrl)
-        var title = ogTitleRegex.find(html)?.groupValues?.getOrNull(1)
-            ?.decodeHtmlEntities()
-            ?.replace(Regex("""\s+en Apple Music$|\s+on Apple Music$"""), "")
+        var title = extractMeta(html, ogTitleRegex, ogTitleRevRegex)
+            ?.replace(Regex("""\s+(?:en|on)\s+Apple Music$""", RegexOption.IGNORE_CASE), "")
+            ?.replace(Regex("""\s*[-–—|]\s*Apple Music$""", RegexOption.IGNORE_CASE), "")
             ?.trim()
             .orEmpty()
             .ifBlank { "Playlist de Apple Music" }
-        var artworkUrl = ogImageRegex.find(html)?.groupValues?.getOrNull(1)?.decodeHtmlEntities()
+        var artworkUrl = extractMeta(html, ogImageRegex, ogImageRevRegex)
         val seeds = LinkedHashMap<String, SeedTrack>()
 
-        // 1. Parsear <script type="application/ld+json">
-        ldJsonRegex.findAll(html).forEach { match ->
-            val rawJson = match.groupValues[1].trim()
+        // 1. PRIORIDAD: <script id="serialized-server-data"> (contiene título + artistName exacto)
+        serializedServerDataRegex.find(html)?.groupValues?.getOrNull(1)?.let { rawJson ->
             runCatching {
                 val el = json.parseToJsonElement(rawJson)
-                parseAppleLdJson(el, seeds) { t, img ->
-                    if (!t.isNullOrBlank()) title = t
-                    if (!img.isNullOrBlank()) artworkUrl = img
-                }
+                walkAppleSerializedTracks(el, seeds)
             }
         }
 
-        // 2. Respaldo: <script id="serialized-server-data">
+        // 2. Respaldo: <script type="application/ld+json"> (si serialized-server-data no devolvió pistas)
         if (seeds.isEmpty()) {
-            serializedServerDataRegex.find(html)?.groupValues?.getOrNull(1)?.let { rawJson ->
+            ldJsonRegex.findAll(html).forEach { match ->
+                val rawJson = match.groupValues[1].trim()
                 runCatching {
                     val el = json.parseToJsonElement(rawJson)
-                    walkAppleSerializedTracks(el, seeds)
+                    parseAppleLdJson(el, seeds) { t, img ->
+                        if (!t.isNullOrBlank()) title = t
+                        if (!img.isNullOrBlank()) artworkUrl = img
+                    }
+                }
+            }
+        } else {
+            // Aprovechar el título/portada de ld+json si og:title no vino
+            ldJsonRegex.findAll(html).forEach { match ->
+                runCatching {
+                    val el = json.parseToJsonElement(match.groupValues[1].trim())
+                    extractAppleLdHeader(el) { t, img ->
+                        if (title == "Playlist de Apple Music" && !t.isNullOrBlank()) title = t
+                        if (artworkUrl.isNullOrBlank() && !img.isNullOrBlank()) artworkUrl = img
+                    }
                 }
             }
         }
 
         val seedList = seeds.values.take(MAX_TRACKS)
         if (seedList.isEmpty()) {
-            error("No se pudieron leer canciones de Apple Music. Verifica que el enlace sea público.")
+            error("No se pudieron leer canciones de Apple Music. Verifica que la playlist sea pública.")
         }
 
         val (matched, unmatched) = matchSeedsOnYouTubeMusic(seedList, onProgress)
@@ -479,6 +654,59 @@ object PlaylistImporter {
         )
     }
 
+    private fun walkAppleSerializedTracks(
+        el: JsonElement,
+        out: LinkedHashMap<String, SeedTrack>,
+    ) {
+        if (out.size >= MAX_TRACKS) return
+        when (el) {
+            is JsonObject -> {
+                val id = el.stringAt("id").orEmpty()
+                val contentDescKind = el["contentDescriptor"]?.jsonObjectOrNull()?.stringAt("kind").orEmpty()
+                val isSongLockup = id.startsWith("track-lockup") ||
+                    contentDescKind.equals("song", ignoreCase = true) ||
+                    el.stringAt("kind")?.equals("song", ignoreCase = true) == true
+                if (isSongLockup) {
+                    val trackTitle = el.stringAt("title")?.trim().orEmpty()
+                    val artistName = el.stringAt("artistName")?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                        ?: el["subtitleLinks"]?.jsonArrayOrNull()?.firstOrNull()?.jsonObjectOrNull()
+                            ?.stringAt("title")?.trim().orEmpty()
+                    if (trackTitle.isNotBlank() && artistName.isNotBlank()) {
+                        out.putIfAbsent(
+                            "${trackTitle.lowercase()}|${artistName.lowercase()}",
+                            SeedTrack(trackTitle, artistName),
+                        )
+                    }
+                }
+                el.values.forEach { walkAppleSerializedTracks(it, out) }
+            }
+            is JsonArray -> el.forEach { walkAppleSerializedTracks(it, out) }
+            else -> Unit
+        }
+    }
+
+    private fun extractAppleLdHeader(
+        el: JsonElement,
+        onHeader: (String?, String?) -> Unit,
+    ) {
+        when (el) {
+            is JsonObject -> {
+                if (el.stringAt("@type").equals("MusicPlaylist", ignoreCase = true)) {
+                    val img = when (val im = el["image"]) {
+                        is JsonPrimitive -> im.contentOrNull
+                        is JsonArray -> im.firstOrNull()?.let { (it as? JsonPrimitive)?.contentOrNull }
+                        else -> null
+                    }
+                    onHeader(el.stringAt("name"), img)
+                }
+                el.values.forEach { extractAppleLdHeader(it, onHeader) }
+            }
+            is JsonArray -> el.forEach { extractAppleLdHeader(it, onHeader) }
+            else -> Unit
+        }
+    }
+
     private fun parseAppleLdJson(
         el: JsonElement,
         out: LinkedHashMap<String, SeedTrack>,
@@ -488,7 +716,12 @@ object PlaylistImporter {
             is JsonObject -> {
                 val type = el.stringAt("@type").orEmpty()
                 if (type.equals("MusicPlaylist", ignoreCase = true)) {
-                    onHeader(el.stringAt("name"), el.stringAt("image"))
+                    val img = when (val im = el["image"]) {
+                        is JsonPrimitive -> im.contentOrNull
+                        is JsonArray -> im.firstOrNull()?.let { (it as? JsonPrimitive)?.contentOrNull }
+                        else -> null
+                    }
+                    onHeader(el.stringAt("name"), img)
                     el["track"]?.jsonArrayOrNull()?.forEach { tEl ->
                         val tObj = tEl.jsonObjectOrNull() ?: return@forEach
                         val name = tObj.stringAt("name")?.trim().orEmpty()
@@ -510,34 +743,8 @@ object PlaylistImporter {
         }
     }
 
-    private fun walkAppleSerializedTracks(
-        el: JsonElement,
-        out: LinkedHashMap<String, SeedTrack>,
-    ) {
-        if (out.size >= MAX_TRACKS) return
-        when (el) {
-            is JsonObject -> {
-                val trackTitle = el.stringAt("title")
-                val artistName = el.stringAt("artistName")
-                val contentDesc = el.stringAt("contentDescriptor")?.orEmpty()
-                val isSongLike = (el.stringAt("kind")?.equals("song", ignoreCase = true) == true) ||
-                    (el.stringAt("trackNumber") != null) ||
-                    (contentDesc != null && el.stringAt("duration") != null)
-                if (isSongLike && !trackTitle.isNullOrBlank() && !artistName.isNullOrBlank()) {
-                    out.putIfAbsent(
-                        "${trackTitle.trim().lowercase()}|${artistName.trim().lowercase()}",
-                        SeedTrack(trackTitle.trim(), artistName.trim()),
-                    )
-                }
-                el.values.forEach { walkAppleSerializedTracks(it, out) }
-            }
-            is JsonArray -> el.forEach { walkAppleSerializedTracks(it, out) }
-            else -> Unit
-        }
-    }
-
     // ------------------------------------------------------------
-    // EMPAREJAMIENTO EN YOUTUBE MUSIC (lotes de 4 en paralelo)
+    // EMPAREJAMIENTO EN YOUTUBE MUSIC (lotes de 4 en paralelo + reintento por artista principal)
     // ------------------------------------------------------------
     private suspend fun matchSeedsOnYouTubeMusic(
         seeds: List<SeedTrack>,
@@ -552,8 +759,22 @@ object PlaylistImporter {
         seeds.chunked(4).forEach { batch ->
             val results = batch.map { seed ->
                 async(Dispatchers.IO) {
-                    val query = "${seed.title} ${seed.artist}".trim()
-                    YouTubeMusicClient.searchSongs(query, limit = 1).getOrNull()?.firstOrNull()
+                    val cleanTitle = seed.title.trim()
+                    val cleanArtist = seed.artist.trim()
+                    val primaryArtist = cleanArtist
+                        .split(",", "&", " y ", " feat.", " ft.", " x ")
+                        .firstOrNull()?.trim().orEmpty()
+
+                    val query1 = "$cleanTitle $cleanArtist".trim()
+                    val first = YouTubeMusicClient.searchSongs(query1, limit = 1).getOrNull()?.firstOrNull()
+                    if (first != null) return@async first
+
+                    if (primaryArtist.isNotEmpty() && !primaryArtist.equals(cleanArtist, ignoreCase = true)) {
+                        val query2 = "$cleanTitle $primaryArtist".trim()
+                        YouTubeMusicClient.searchSongs(query2, limit = 1).getOrNull()?.firstOrNull()
+                    } else {
+                        null
+                    }
                 }
             }.awaitAll()
 
@@ -573,6 +794,34 @@ object PlaylistImporter {
     // ------------------------------------------------------------
     // HELPERS
     // ------------------------------------------------------------
+    private data class SubtitleMeta(
+        val artist: String,
+        val album: String,
+        val durationMs: Long,
+    )
+
+    private fun parseSubtitleMeta(runs: List<String>, defaultAlbum: String): SubtitleMeta {
+        val parts = runs.joinToString("")
+            .split("•")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        var durationMs = 0L
+        val meaningful = mutableListOf<String>()
+        for (part in parts) {
+            val lower = part.lowercase()
+            when {
+                durationRegex.matches(part) -> durationMs = parseDurationMs(part)
+                lower in ignoredMetaWords -> Unit
+                lower.contains("vistas") || lower.contains("views") || lower.contains("reproducciones") -> Unit
+                lower.matches(Regex("""^\d{4}$""")) -> Unit
+                else -> meaningful.add(part)
+            }
+        }
+        val artist = meaningful.getOrNull(0)?.ifBlank { null } ?: "Artista de YouTube"
+        val album = meaningful.getOrNull(1)?.ifBlank { null } ?: defaultAlbum
+        return SubtitleMeta(artist = artist, album = album, durationMs = durationMs)
+    }
+
     private fun buildSong(
         videoId: String,
         title: String,
@@ -617,33 +866,83 @@ object PlaylistImporter {
         }
     }
 
+    private fun resolveFinalUrl(startUrl: String): String {
+        var current = startUrl
+        repeat(MAX_REDIRECTS) {
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10000
+                readTimeout = 10000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", WEB_USER_AGENT)
+                setRequestProperty("Accept-Language", "es-419,es;q=0.9,en;q=0.5")
+            }
+            try {
+                val code = conn.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    val location = conn.getHeaderField("Location")?.trim()
+                    if (location.isNullOrBlank()) return current
+                    current = URL(URL(current), location).toString()
+                    if (detectSource(current) != PlaylistSource.UNKNOWN && !shouldResolveShortLink(current)) {
+                        return current
+                    }
+                } else if (code in 200..299) {
+                    val html = conn.inputStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    val metaTarget = metaRefreshRegex.find(html)?.groupValues?.getOrNull(1)?.decodeHtmlEntities()
+                        ?: ogUrlRegex.find(html)?.groupValues?.getOrNull(1)?.decodeHtmlEntities()
+                    if (!metaTarget.isNullOrBlank() && metaTarget != current) {
+                        current = URL(URL(current), metaTarget).toString()
+                        if (!shouldResolveShortLink(current)) return current
+                    } else {
+                        return current
+                    }
+                } else {
+                    return current
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return current
+    }
+
     private fun getText(url: String): String {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 10000
-            readTimeout = 14000
-            instanceFollowRedirects = true
-            setRequestProperty("Accept-Language", "es-419,es;q=0.9,en;q=0.5")
-            setRequestProperty("User-Agent", WEB_USER_AGENT)
-            setRequestProperty("Cookie", "CONSENT=YES+cb.20230531-04-p0.en+FX+908")
+        var current = url
+        repeat(MAX_REDIRECTS) {
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 12000
+                readTimeout = 16000
+                instanceFollowRedirects = false
+                setRequestProperty("Accept-Language", "es-419,es;q=0.9,en;q=0.5")
+                setRequestProperty("User-Agent", WEB_USER_AGENT)
+                setRequestProperty("Cookie", "CONSENT=YES+cb.20230531-04-p0.en+FX+908")
+            }
+            try {
+                val code = conn.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    val location = conn.getHeaderField("Location")?.trim()
+                        ?: error("Redirección inválida (HTTP $code)")
+                    current = URL(URL(current), location).toString()
+                } else {
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    if (code !in 200..299) error("No se pudo conectar (HTTP $code)")
+                    return body
+                }
+            } finally {
+                conn.disconnect()
+            }
         }
-        return try {
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) error("HTTP $code")
-            body
-        } finally {
-            conn.disconnect()
-        }
+        error("Demasiadas redirecciones al abrir el enlace.")
     }
 
     private fun postJson(url: String, payload: String, origin: String): String {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
-            connectTimeout = 10000
-            readTimeout = 14000
+            connectTimeout = 12000
+            readTimeout = 16000
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Accept-Language", "es-419,es;q=0.9,en;q=0.5")
@@ -662,6 +961,13 @@ object PlaylistImporter {
             conn.disconnect()
         }
     }
+
+    private fun extractMeta(html: String, primary: Regex, reversed: Regex): String? =
+        (primary.find(html)?.groupValues?.getOrNull(1)
+            ?: reversed.find(html)?.groupValues?.getOrNull(1))
+            ?.decodeHtmlEntities()
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
 
     private fun String.decodeHtmlEntities(): String {
         val named = this.replace("&amp;", "&")

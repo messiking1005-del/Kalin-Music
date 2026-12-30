@@ -877,6 +877,28 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.setTransitionStyle(style) }
     }
 
+    fun setVisualStyle(style: com.kalin.music.data.db.AppVisualStyle) {
+        viewModelScope.launch { repository.setVisualStyle(style) }
+    }
+
+    fun toggleVisualStyle() {
+        val next = if (userSettings.value.visualStyle == com.kalin.music.data.db.AppVisualStyle.MESH_GLASS_GRAIN) {
+            com.kalin.music.data.db.AppVisualStyle.LIQUID_CLASSIC
+        } else {
+            com.kalin.music.data.db.AppVisualStyle.MESH_GLASS_GRAIN
+        }
+        viewModelScope.launch {
+            repository.setVisualStyle(next)
+            _snackbarMessage.emit(
+                if (next == com.kalin.music.data.db.AppVisualStyle.MESH_GLASS_GRAIN) {
+                    "Estilo Mesh Glass + Grain activado"
+                } else {
+                    "Volviste al estilo Clásico"
+                }
+            )
+        }
+    }
+
     fun setSkipSilence(enabled: Boolean) {
         playbackController.setSkipSilence(enabled)
         viewModelScope.launch { repository.setSkipSilence(enabled) }

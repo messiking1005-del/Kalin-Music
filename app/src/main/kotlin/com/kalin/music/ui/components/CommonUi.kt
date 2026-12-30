@@ -646,6 +646,12 @@ fun SongRow(
             .scale(scale)
             .clip(rowShape)
             .background(rowBg)
+            .glassMeshFinish(
+                shape = rowShape,
+                cornerRadiusDp = 18.dp,
+                highlightAlpha = if (isCurrent) 0.16f else 0.09f,
+                rimAlpha = if (isCurrent) 0.34f else 0.18f,
+            )
             .then(
                 if (isCurrent) {
                     Modifier.animatedLiquidGlassBorder(rowShape, widthDp = 1.35.dp, durationSec = 4.6f, alphaScale = 1.05f)
@@ -866,6 +872,12 @@ fun EmptyStateCard(
         color = FrostedGlass,
         modifier = modifier
             .fillMaxWidth()
+            .glassMeshFinish(
+                shape = cardShape,
+                cornerRadiusDp = 24.dp,
+                highlightAlpha = 0.13f,
+                rimAlpha = 0.28f,
+            )
             .animatedLiquidGlassBorder(cardShape, widthDp = 1.2.dp, durationSec = 5.6f, alphaScale = 0.95f),
     ) {
         Column(

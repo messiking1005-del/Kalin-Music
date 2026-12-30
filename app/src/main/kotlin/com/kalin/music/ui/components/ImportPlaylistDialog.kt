@@ -151,13 +151,17 @@ fun ImportPlaylistDialog(
                     enabled = !isImporting,
                     label = { Text("Enlace de la playlist") },
                     placeholder = { Text("https://open.spotify.com/playlist/...") },
-                    singleLine = true,
+                    singleLine = false,
+                    maxLines = 3,
                     trailingIcon = {
                         IconButton(
                             enabled = !isImporting,
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                val pasted = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                val clip = cm?.primaryClip
+                                val pasted = if (clip != null && clip.itemCount > 0) {
+                                    clip.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                } else ""
                                 if (pasted.isNotBlank()) url = pasted.trim()
                             },
                         ) {
@@ -223,7 +227,7 @@ fun ImportPlaylistDialog(
                     }
                     Spacer(Modifier.width(8.dp))
                     Button(
-                        enabled = !isImporting && url.isNotBlank() && detected != PlaylistSource.UNKNOWN,
+                        enabled = !isImporting && url.isNotBlank(),
                         onClick = { onImport(url.trim()) },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color.White,

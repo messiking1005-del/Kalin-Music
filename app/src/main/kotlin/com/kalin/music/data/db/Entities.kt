@@ -147,3 +147,8 @@ enum class ScreenTransitionStyle(val label: String) {
     ZIPPER("Zipper"),
     ZOOM_OUT("Zoom out"),
 }
+
+enum class AppVisualStyle(val label: String) {
+    LIQUID_CLASSIC("Clásico"),
+    MESH_GLASS_GRAIN("Mesh Grain"),
+}

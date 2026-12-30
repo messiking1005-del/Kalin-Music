@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -276,26 +277,37 @@ class KalinRepository(private val context: Context) {
         onProgress: (String) -> Unit,
     ): Result<Pair<String, com.kalin.music.data.online.ImportedPlaylistResult>> {
         val importRes = com.kalin.music.data.online.PlaylistImporter.importFromUrl(rawUrl, onProgress)
-        return importRes.map { imported ->
-            val id = "pl_${UUID.randomUUID().toString().take(8)}"
-            val accents = listOf(0xFF00C9C9L, 0xFFB000D8L, 0xFF159DEEL, 0xFF3CC1E7L)
-            val pick = kotlin.math.abs(imported.title.hashCode()) % accents.size
-            dao.upsertPlaylist(
-                PlaylistEntity(
-                    id = id,
-                    name = imported.title.trim().ifBlank { "Playlist importada" },
-                    description = imported.description.trim(),
-                    artworkUri = imported.artworkUrl
-                        ?: "android.resource://${context.packageName}/drawable/img_cover_midnight",
-                    accentHex = accents[pick],
+        val imported = importRes.getOrElse { return Result.failure(it) }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val uniqueSongs = imported.songs.distinctBy { it.id }
+                if (uniqueSongs.isEmpty()) {
+                    error("No se encontraron canciones reproducibles en la playlist.")
+                }
+                val id = "pl_${UUID.randomUUID().toString().take(8)}"
+                val accents = listOf(0xFF00C9C9L, 0xFFB000D8L, 0xFF159DEEL, 0xFF3CC1E7L)
+                val pick = kotlin.math.abs(imported.title.hashCode()) % accents.size
+                dao.upsertPlaylist(
+                    PlaylistEntity(
+                        id = id,
+                        name = imported.title.trim().ifBlank { "Playlist importada" },
+                        description = imported.description.trim(),
+                        artworkUri = imported.artworkUrl
+                            ?: "android.resource://${context.packageName}/drawable/img_cover_midnight",
+                        accentHex = accents[pick],
+                    )
                 )
-            )
-            dao.insertSongsIgnore(imported.songs)
-            val refs = imported.songs.mapIndexed { idx, song ->
-                PlaylistSongCrossRef(playlistId = id, songId = song.id, position = idx)
+                dao.insertSongsIgnore(uniqueSongs)
+                val refs = uniqueSongs.mapIndexed { idx, song ->
+                    PlaylistSongCrossRef(playlistId = id, songId = song.id, position = idx)
+                }
+                dao.insertPlaylistSongs(refs)
+                // Esperar a que Room publique la playlist para evitar race condition al abrirla
+                withTimeoutOrNull(2500L) {
+                    dao.observePlaylistsWithSongs().first { list -> list.any { it.playlist.id == id } }
+                }
+                id to imported.copy(songs = uniqueSongs)
             }
-            dao.insertPlaylistSongs(refs)
-            id to imported
         }
     }
 
@@ -422,6 +434,7 @@ class KalinRepository(private val context: Context) {
     suspend fun setTextOutlineEnabled(enabled: Boolean) = prefs.setTextOutlineEnabled(enabled)
     suspend fun setShowAudioBadges(enabled: Boolean) = prefs.setShowAudioBadges(enabled)
     suspend fun setTransitionStyle(style: com.kalin.music.data.db.ScreenTransitionStyle) = prefs.setTransitionStyle(style)
+    suspend fun setVisualStyle(style: com.kalin.music.data.db.AppVisualStyle) = prefs.setVisualStyle(style)
     suspend fun setSkipSilence(enabled: Boolean) = prefs.setSkipSilence(enabled)
     suspend fun setCrossfadeSeconds(seconds: Int) = prefs.setCrossfadeSeconds(seconds)
     suspend fun setLoudnessNormalize(enabled: Boolean) = prefs.setLoudnessNormalize(enabled)
