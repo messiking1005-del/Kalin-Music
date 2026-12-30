@@ -137,7 +137,7 @@ class KalinPlaybackService : Service() {
                     updateMediaSession(st)
                 }
 
-                val notifKey = "${st.currentSong?.id}|${st.currentSong?.title}|${st.isPlaying}|${st.isResolvingStream}"
+                val notifKey = "${st.currentSong?.id}|${st.currentSong?.title}|${st.currentSong?.artist}|${st.isPlaying}|${st.isResolvingStream}"
                 if (st.isPlaying || st.isResolvingStream) {
                     acquireWakeLocks()
                     if (notifKey != lastNotificationKey || !isInForeground) {

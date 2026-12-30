@@ -31,6 +31,14 @@ sealed class DownloadActionResult {
     data class SavedMetadataOnly(val reason: String) : DownloadActionResult()
 }
 
+data class PlaylistDownloadSummary(
+    val total: Int,
+    val downloadedFiles: Int,
+    val metadataAndLyricsSaved: Int,
+    val alreadyAvailable: Int,
+    val failed: Int,
+)
+
 class KalinRepository(private val context: Context) {
 
     private val dao = KalinDatabase.getInstance(context).kalinDao()
@@ -390,6 +398,46 @@ class KalinRepository(private val context: Context) {
                 DownloadActionResult.DownloadedAudio(target.length() / 1024L)
             }
         }
+
+    suspend fun downloadPlaylistOffline(
+        songs: List<SongEntity>,
+        onProgress: (done: Int, total: Int, currentTitle: String) -> Unit,
+    ): PlaylistDownloadSummary = withContext(Dispatchers.IO) {
+        val uniqueSongs = songs.distinctBy { it.id }
+        val total = uniqueSongs.size
+        var downloadedFiles = 0
+        var metadataAndLyricsSaved = 0
+        var alreadyAvailable = 0
+        var failed = 0
+        val alreadyOffline = getDownloadedSongIds()
+
+        uniqueSongs.forEachIndexed { idx, song ->
+            onProgress(idx, total, song.title)
+            val ytId = com.kalin.music.data.online.YouTubeMusicClient.extractVideoId(song.uri)
+            if (song.id in alreadyOffline && ytId != null) {
+                alreadyAvailable++
+                return@forEachIndexed
+            }
+            val result = downloadTrackOrSaveOffline(song)
+            result.onSuccess { outcome ->
+                when (outcome) {
+                    is DownloadActionResult.DownloadedAudio -> downloadedFiles++
+                    is DownloadActionResult.AlreadyDownloaded -> alreadyAvailable++
+                    is DownloadActionResult.SavedMetadataOnly -> metadataAndLyricsSaved++
+                }
+            }.onFailure {
+                failed++
+            }
+        }
+        onProgress(total, total, "")
+        PlaylistDownloadSummary(
+            total = total,
+            downloadedFiles = downloadedFiles,
+            metadataAndLyricsSaved = metadataAndLyricsSaved,
+            alreadyAvailable = alreadyAvailable,
+            failed = failed,
+        )
+    }
 
     suspend fun removeSongFromCache(song: SongEntity): Int = withContext(Dispatchers.IO) {
         var clearedItems = 0

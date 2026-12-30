@@ -569,12 +569,19 @@ class PlaybackController(
 
     fun togglePlayPause() {
         val st = _state.value
-        if (st.queue.isEmpty() || st.isResolvingStream) return
+        if (st.queue.isEmpty()) return
+        val currentYtId = st.currentSong?.let { YouTubeMusicClient.extractVideoId(it.uri) }
+        if (st.isResolvingStream) {
+            if (currentYtId != null && isUsingYouTubeEmbed) {
+                youTubePlayer.pause()
+                _state.update { it.copy(isResolvingStream = false, isPlaying = false) }
+            }
+            return
+        }
         if (st.errorMessage != null && st.currentSong != null) {
             playSong(st.currentSong, st.queue)
             return
         }
-        val currentYtId = st.currentSong?.let { YouTubeMusicClient.extractVideoId(it.uri) }
         if (currentYtId != null) {
             if (!isUsingYouTubeEmbed || activeYouTubeVideoId != currentYtId) {
                 playYouTubeTrack(currentYtId)

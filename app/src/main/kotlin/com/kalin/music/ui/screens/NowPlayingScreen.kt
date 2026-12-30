@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,12 +45,14 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -104,6 +107,7 @@ import com.kalin.music.data.db.LyricsEntity
 import com.kalin.music.data.db.RepeatModeState
 import com.kalin.music.data.db.SongEntity
 import com.kalin.music.data.db.ThemeMode
+import com.kalin.music.data.online.YouTubeMusicClient
 import com.kalin.music.playback.PlaybackUiState
 import com.kalin.music.ui.components.AnimatedGlassCircleButton
 import com.kalin.music.ui.components.AnimatedGlowIconButton
@@ -153,6 +157,7 @@ fun NowPlayingScreen(
     vinylModeDefault: Boolean,
     isFetchingLyrics: Boolean,
     isVideoMode: Boolean,
+    isSearchingVideo: Boolean,
     isDownloaded: Boolean,
     isDisliked: Boolean,
     onDismiss: () -> Unit,
@@ -167,6 +172,7 @@ fun NowPlayingScreen(
     onShareSong: (SongEntity) -> Unit,
     onRevertToOriginal: (SongEntity) -> Unit,
     onToggleVideoMode: (SongEntity) -> Unit,
+    onSetVideoMode: (SongEntity, Boolean) -> Unit,
     onAddToPlaylist: (SongEntity) -> Unit,
     onStartRadio: (SongEntity) -> Unit,
     onPlayNext: (SongEntity) -> Unit,
@@ -196,12 +202,15 @@ fun NowPlayingScreen(
     var showSongInfo by remember { mutableStateOf(false) }
     var showLyricsOffsetDialog by remember { mutableStateOf(false) }
 
+    val currentIsYt = remember(song.uri) { YouTubeMusicClient.extractVideoId(song.uri) != null }
+    val showVideoFrame = isVideoMode && currentIsYt
+
     // Si se activa el modo video, aseguramos que el panel esté mostrando el contenedor de portada/video
-    LaunchedEffect(isVideoMode) {
-        if (isVideoMode) panelMode = PlayerPanelMode.ARTWORK
+    LaunchedEffect(showVideoFrame) {
+        if (showVideoFrame) panelMode = PlayerPanelMode.ARTWORK
     }
-    DisposableEffect(isVideoMode, panelMode) {
-        if (!isVideoMode || panelMode != PlayerPanelMode.ARTWORK) {
+    DisposableEffect(showVideoFrame, panelMode) {
+        if (!showVideoFrame || panelMode != PlayerPanelMode.ARTWORK) {
             onVideoSlotBoundsChanged(null)
         }
         onDispose { onVideoSlotBoundsChanged(null) }
@@ -338,6 +347,17 @@ fun NowPlayingScreen(
                 }
             }
 
+            Spacer(Modifier.height(10.dp))
+
+            // Selector visible Solo audio / Video sin interrumpir la reproducción
+            AudioVideoModeToggle(
+                isVideoActive = showVideoFrame,
+                isSearchingVideo = isSearchingVideo,
+                onSelectAudio = { onSetVideoMode(song, false) },
+                onSelectVideo = { onSetVideoMode(song, true) },
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+
             // Panel central: Portada con halo turquesa / Letras sincronizadas / Cola
             Box(
                 modifier = Modifier
@@ -352,7 +372,7 @@ fun NowPlayingScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                val effectiveVinyl = vinylMode && !isVideoMode
+                                val effectiveVinyl = vinylMode && !showVideoFrame
                                 val shape = if (effectiveVinyl) CircleShape else RoundedCornerShape(24.dp)
                                 // Halo ambiental sutil AQUA NOVA detrás de la portada
                                 Box(
@@ -382,10 +402,10 @@ fun NowPlayingScreen(
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(if (isVideoMode) 0.96f else 0.89f)
-                                        .aspectRatio(if (isVideoMode) 16f / 9f else 1f)
+                                        .fillMaxWidth(if (showVideoFrame) 0.98f else 0.89f)
+                                        .aspectRatio(if (showVideoFrame) 16f / 9f else 1f)
                                         .onGloballyPositioned { coords ->
-                                            if (isVideoMode && panelMode == PlayerPanelMode.ARTWORK) {
+                                            if (showVideoFrame && panelMode == PlayerPanelMode.ARTWORK) {
                                                 onVideoSlotBoundsChanged(coords.boundsInRoot())
                                             }
                                         }
@@ -398,13 +418,13 @@ fun NowPlayingScreen(
                                         .clip(shape)
                                         .border(
                                             width = if (effectiveVinyl) 5.dp else 1.0.dp,
-                                            color = if (isVideoMode) AquaCyan.copy(alpha = 0.7f)
+                                            color = if (showVideoFrame) AquaCyan.copy(alpha = 0.78f)
                                             else if (effectiveVinyl) MidnightLyricsBase.copy(alpha = 0.85f)
                                             else FrostedBorder.copy(alpha = 0.48f),
                                             shape = shape,
                                         )
-                                        .background(if (isVideoMode) Color(0xFF000519) else Color.Transparent)
-                                        .clickable { if (!isVideoMode) vinylMode = !vinylMode },
+                                        .background(if (showVideoFrame) Color(0xFF000519) else Color.Transparent)
+                                        .clickable { if (!showVideoFrame) vinylMode = !vinylMode },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     ArtworkImage(
@@ -715,7 +735,7 @@ fun NowPlayingScreen(
         if (showActionsMenu) {
             SongActionsMenuDialog(
                 song = song,
-                isVideoMode = isVideoMode,
+                isVideoMode = showVideoFrame,
                 isDownloaded = isDownloaded,
                 isDisliked = isDisliked,
                 onDismiss = { showActionsMenu = false },
@@ -753,6 +773,104 @@ fun NowPlayingScreen(
                 onSetOffsetMs = { ms -> onSetLyricsOffsetExact(song, ms) },
                 onDismiss = { showLyricsOffsetDialog = false },
             )
+        }
+    }
+}
+
+@Composable
+private fun AudioVideoModeToggle(
+    isVideoActive: Boolean,
+    isSearchingVideo: Boolean,
+    onSelectAudio: () -> Unit,
+    onSelectVideo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pillShape = CircleShape
+    Surface(
+        shape = pillShape,
+        color = Color(0x52000A30),
+        modifier = modifier
+            .animatedLiquidGlassBorder(
+                shape = pillShape,
+                widthDp = 1.0.dp,
+                durationSec = 5.4f,
+                alphaScale = 0.92f,
+            ),
+    ) {
+        Row(
+            modifier = Modifier.padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            val audioSelected = !isVideoActive && !isSearchingVideo
+            Surface(
+                shape = pillShape,
+                color = if (audioSelected) Color(0x5500C9C9) else Color.Transparent,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(pillShape)
+                    .clickable(onClick = onSelectAudio)
+                    .testTag("player_mode_audio"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Headphones,
+                        contentDescription = null,
+                        tint = if (audioSelected) Color.White else SteelSilver,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Solo audio",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (audioSelected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = if (audioSelected) Color.White else SteelSilver,
+                    )
+                }
+            }
+
+            val videoSelected = isVideoActive || isSearchingVideo
+            Surface(
+                shape = pillShape,
+                color = if (videoSelected) Color(0x66B000D8) else Color.Transparent,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(pillShape)
+                    .clickable(enabled = !isSearchingVideo, onClick = onSelectVideo)
+                    .testTag("player_mode_video"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (isSearchingVideo) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = AquaCyanSoft,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Videocam,
+                            contentDescription = null,
+                            tint = if (videoSelected) Color.White else SteelSilver,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Text(
+                        text = if (isSearchingVideo) "Buscando..." else "Video",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (videoSelected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = if (videoSelected) Color.White else SteelSilver,
+                    )
+                }
+            }
         }
     }
 }

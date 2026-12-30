@@ -149,6 +149,10 @@ private fun KalinRoot(viewModel: KalinViewModel) {
     val dislikedSongIds by viewModel.dislikedSongIds.collectAsStateWithLifecycle()
     val downloadedSongIds by viewModel.downloadedSongIds.collectAsStateWithLifecycle()
     val isVideoMode by viewModel.isVideoMode.collectAsStateWithLifecycle()
+    val isSearchingVideo by viewModel.isSearchingVideo.collectAsStateWithLifecycle()
+    val downloadingPlaylistId by viewModel.downloadingPlaylistId.collectAsStateWithLifecycle()
+    val playlistDownloadProgress by viewModel.playlistDownloadProgress.collectAsStateWithLifecycle()
+    val playlistDownloadStatus by viewModel.playlistDownloadStatus.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(TopTab.HOME) }
     var showPlayerSheet by remember { mutableStateOf(false) }
@@ -343,9 +347,16 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                             songs = orderedSongs,
                                             playback = playback,
                                             showAudioBadges = settings.showAudioBadges,
+                                            downloadedSongIds = downloadedSongIds,
+                                            isDownloading = downloadingPlaylistId == pw.playlist.id,
+                                            downloadProgress = if (downloadingPlaylistId == pw.playlist.id) playlistDownloadProgress else 0f,
+                                            downloadStatusText = if (downloadingPlaylistId == pw.playlist.id) playlistDownloadStatus else null,
                                             onBack = { activePlaylistId = null },
                                             onPlaySong = viewModel::playSong,
                                             onPlayAll = viewModel::playAll,
+                                            onDownloadPlaylist = {
+                                                viewModel.downloadPlaylist(pw.playlist.id, orderedSongs, pw.playlist.name)
+                                            },
                                             onToggleLike = viewModel::toggleLike,
                                             onPlayNext = viewModel::playNextInQueue,
                                             onAddToPlaylist = { pendingPlaylistSong = it },
@@ -540,7 +551,10 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                             visible = showPlayerSheet && playback.currentSong != null,
                             selectedStyle = settings.transitionStyle,
                         ) {
-                            BackHandler { showPlayerSheet = false }
+                            BackHandler {
+                                videoSlotBounds = null
+                                showPlayerSheet = false
+                            }
                             val currentSong = playback.currentSong
                             NowPlayingScreen(
                                 playback = playback,
@@ -550,6 +564,7 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                 vinylModeDefault = settings.vinylModeDefault,
                                 isFetchingLyrics = isFetchingLyrics,
                                 isVideoMode = isVideoMode,
+                                isSearchingVideo = isSearchingVideo,
                                 isDownloaded = currentSong?.id in downloadedSongIds,
                                 isDisliked = currentSong?.id in dislikedSongIds,
                                 onDismiss = {
@@ -580,6 +595,7 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                 },
                                 onRevertToOriginal = viewModel::revertToOriginal,
                                 onToggleVideoMode = viewModel::toggleVideoMode,
+                                onSetVideoMode = viewModel::setVideoMode,
                                 onAddToPlaylist = { pendingPlaylistSong = it },
                                 onStartRadio = viewModel::startRadioForSong,
                                 onPlayNext = viewModel::playNextInQueue,
@@ -665,8 +681,8 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                         viewModel.clearImportPlaylistError()
                         showImportPlaylist = false
                     },
-                    onImport = { url ->
-                        viewModel.importPlaylistFromUrl(url) { newPlaylistId ->
+                    onImport = { url, downloadAll ->
+                        viewModel.importPlaylistFromUrl(url, downloadAll) { newPlaylistId ->
                             showImportPlaylist = false
                             currentTab = TopTab.LIBRARY
                             viewModel.setLibraryFilter(LibraryFilter.PLAYLISTS)

@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.PlaylistAddCheck
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -27,6 +29,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,10 +65,11 @@ fun ImportPlaylistDialog(
     statusText: String?,
     errorText: String?,
     onDismiss: () -> Unit,
-    onImport: (String) -> Unit,
+    onImport: (url: String, downloadAll: Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     var url by remember { mutableStateOf("") }
+    var downloadAll by remember { mutableStateOf(false) }
     val detected = remember(url) { PlaylistImporter.detectSource(url) }
     val shape = RoundedCornerShape(28.dp)
 
@@ -185,6 +190,58 @@ fun ImportPlaylistDialog(
                         .testTag("import_playlist_url_input"),
                 )
 
+                val toggleShape = RoundedCornerShape(16.dp)
+                Surface(
+                    shape = toggleShape,
+                    color = if (downloadAll) Color(0x3000C9C9) else Color(0x1CFFFFFF),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            width = 0.9.dp,
+                            color = if (downloadAll) AquaCyan.copy(alpha = 0.7f) else FrostedBorder.copy(alpha = 0.35f),
+                            shape = toggleShape,
+                        )
+                        .clickable(enabled = !isImporting) { downloadAll = !downloadAll }
+                        .testTag("import_playlist_download_all_row"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DownloadForOffline,
+                            contentDescription = null,
+                            tint = if (downloadAll) AquaCyanSoft else Color(0xFFD4E2EE),
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Descargar toda la playlist",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White,
+                            )
+                            Text(
+                                text = "Descarga audios directos; en YouTube guarda fichas y letras sin conexión.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFFD4E2EE),
+                            )
+                        }
+                        Switch(
+                            checked = downloadAll,
+                            onCheckedChange = { if (!isImporting) downloadAll = it },
+                            enabled = !isImporting,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = AquaAbyss,
+                                checkedTrackColor = AquaCyan,
+                                uncheckedThumbColor = Color.White,
+                                uncheckedTrackColor = Color(0x44FFFFFF),
+                            ),
+                            modifier = Modifier.testTag("import_playlist_download_all_switch"),
+                        )
+                    }
+                }
+
                 if (isImporting) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         LinearProgressIndicator(
@@ -228,7 +285,7 @@ fun ImportPlaylistDialog(
                     Spacer(Modifier.width(8.dp))
                     Button(
                         enabled = !isImporting && url.isNotBlank(),
-                        onClick = { onImport(url.trim()) },
+                        onClick = { onImport(url.trim(), downloadAll) },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color.White,
                             contentColor = AquaAbyss,

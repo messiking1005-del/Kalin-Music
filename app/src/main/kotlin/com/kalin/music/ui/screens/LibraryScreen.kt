@@ -31,9 +31,11 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -48,6 +50,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -80,6 +83,8 @@ import com.kalin.music.ui.components.PlaylistEditorDialog
 import com.kalin.music.ui.components.SongRow
 import com.kalin.music.ui.components.animatedLiquidGlassBorder
 import com.kalin.music.ui.theme.AquaAbyss
+import com.kalin.music.ui.theme.AquaCyan
+import com.kalin.music.ui.theme.AquaCyanSoft
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedBorder
 import com.kalin.music.ui.theme.FrostedGlass
@@ -599,9 +604,14 @@ fun PlaylistDetailScreen(
     songs: List<SongEntity>,
     playback: PlaybackUiState,
     showAudioBadges: Boolean,
+    downloadedSongIds: Set<String>,
+    isDownloading: Boolean,
+    downloadProgress: Float,
+    downloadStatusText: String?,
     onBack: () -> Unit,
     onPlaySong: (SongEntity, List<SongEntity>) -> Unit,
     onPlayAll: (List<SongEntity>, Boolean) -> Unit,
+    onDownloadPlaylist: () -> Unit,
     onToggleLike: (SongEntity) -> Unit,
     onPlayNext: (SongEntity) -> Unit,
     onAddToPlaylist: (SongEntity) -> Unit,
@@ -722,6 +732,83 @@ fun PlaylistDetailScreen(
                         Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.White)
                         Spacer(Modifier.width(6.dp))
                         Text("Aleatorio", color = Color.White)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                val offlineCount = remember(songs, downloadedSongIds) {
+                    songs.count { s ->
+                        s.id in downloadedSongIds ||
+                            s.isBuiltInSample ||
+                            s.uri.startsWith("file://") ||
+                            s.uri.startsWith("content://")
+                    }
+                }
+                val allSaved = songs.isNotEmpty() && offlineCount >= songs.size
+                val dlShape = RoundedCornerShape(16.dp)
+                Surface(
+                    shape = dlShape,
+                    color = if (allSaved) Color(0x2A00C9C9) else FrostedGlass,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animatedLiquidGlassBorder(dlShape, widthDp = 1.05.dp, durationSec = 5.0f, alphaScale = 0.9f)
+                        .clip(dlShape)
+                        .clickable(enabled = songs.isNotEmpty() && !isDownloading) { onDownloadPlaylist() }
+                        .testTag("playlist_download_all_button"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (allSaved) Icons.Rounded.CheckCircle else Icons.Rounded.DownloadForOffline,
+                                contentDescription = null,
+                                tint = if (allSaved) AquaCyanSoft else NeonAqua,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = when {
+                                        isDownloading -> "Descargando playlist..."
+                                        allSaved -> "Playlist guardada ($offlineCount/${songs.size})"
+                                        else -> "Descargar toda la playlist"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Color.White,
+                                )
+                                Text(
+                                    text = when {
+                                        isDownloading -> downloadStatusText ?: "Guardando canciones..."
+                                        offlineCount > 0 -> "$offlineCount de ${songs.size} listas • YouTube guarda fichas y letras"
+                                        else -> "Audios directos sin conexión • YouTube guarda fichas y letras"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFD4E2EE),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (!isDownloading && !allSaved && songs.isNotEmpty()) {
+                                Text(
+                                    text = "Todo",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = AquaCyanSoft,
+                                )
+                            }
+                        }
+                        if (isDownloading) {
+                            LinearProgressIndicator(
+                                progress = { downloadProgress.coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp),
+                                color = AquaCyan,
+                                trackColor = Color(0x33FFFFFF),
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(14.dp))

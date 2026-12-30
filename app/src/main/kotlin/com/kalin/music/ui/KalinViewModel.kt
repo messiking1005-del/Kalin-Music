@@ -142,7 +142,20 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
     private val _isVideoMode = MutableStateFlow(false)
     val isVideoMode: StateFlow<Boolean> = _isVideoMode.asStateFlow()
 
+    private val _isSearchingVideo = MutableStateFlow(false)
+    val isSearchingVideo: StateFlow<Boolean> = _isSearchingVideo.asStateFlow()
+
+    private val _downloadingPlaylistId = MutableStateFlow<String?>(null)
+    val downloadingPlaylistId: StateFlow<String?> = _downloadingPlaylistId.asStateFlow()
+
+    private val _playlistDownloadProgress = MutableStateFlow(0f)
+    val playlistDownloadProgress: StateFlow<Float> = _playlistDownloadProgress.asStateFlow()
+
+    private val _playlistDownloadStatus = MutableStateFlow<String?>(null)
+    val playlistDownloadStatus: StateFlow<String?> = _playlistDownloadStatus.asStateFlow()
+
     private var originalSongBeforeVideo: SongEntity? = null
+    private var videoSearchJob: Job? = null
 
     private val _snackbarMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbarMessage: SharedFlow<String> = _snackbarMessage.asSharedFlow()
@@ -509,22 +522,31 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun toggleVideoMode(song: SongEntity) {
-        if (_isVideoMode.value) {
+    fun setVideoMode(song: SongEntity, enableVideo: Boolean) {
+        val isYt = YouTubeMusicClient.extractVideoId(song.uri) != null
+        if (!enableVideo) {
+            videoSearchJob?.cancel()
+            _isSearchingVideo.value = false
             _isVideoMode.value = false
             return
         }
-        if (YouTubeMusicClient.extractVideoId(song.uri) != null) {
-            originalSongBeforeVideo = song
-            _isVideoMode.value = true
-            _snackbarMessage.tryEmit("Mostrando video oficial de YouTube")
+        if (isYt) {
+            if (!_isVideoMode.value) {
+                originalSongBeforeVideo = song
+                _isVideoMode.value = true
+                _snackbarMessage.tryEmit("Mostrando video oficial de YouTube")
+            }
             return
         }
+        if (_isSearchingVideo.value) return
         // Si es pista local/Audius, buscamos su video oficial en YouTube Music
-        viewModelScope.launch {
+        videoSearchJob?.cancel()
+        videoSearchJob = viewModelScope.launch {
+            _isSearchingVideo.value = true
             _snackbarMessage.emit("Buscando video oficial...")
             val res = repository.searchOnlineTracks("${song.title} ${song.artist} video oficial")
             val match = res.getOrNull()?.firstOrNull { YouTubeMusicClient.extractVideoId(it.uri) != null }
+            _isSearchingVideo.value = false
             if (match != null) {
                 originalSongBeforeVideo = song
                 repository.ensureSongSaved(match)
@@ -534,6 +556,12 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
                 _snackbarMessage.emit("No se encontró video oficial para esta canción.")
             }
         }
+    }
+
+    fun toggleVideoMode(song: SongEntity) {
+        val isYt = YouTubeMusicClient.extractVideoId(song.uri) != null
+        val currentlyShowingVideo = _isVideoMode.value && isYt
+        setVideoMode(song, !currentlyShowingVideo)
     }
 
     fun revertToOriginal(song: SongEntity) {
@@ -593,7 +621,52 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
         _importPlaylistError.value = null
     }
 
-    fun importPlaylistFromUrl(url: String, onImported: (String) -> Unit) {
+    fun downloadPlaylist(playlistId: String, songs: List<SongEntity>, playlistName: String) {
+        if (songs.isEmpty()) {
+            _snackbarMessage.tryEmit("Esta playlist no tiene canciones para descargar.")
+            return
+        }
+        if (_downloadingPlaylistId.value != null) {
+            _snackbarMessage.tryEmit("Ya hay una descarga de playlist en curso.")
+            return
+        }
+        viewModelScope.launch {
+            _downloadingPlaylistId.value = playlistId
+            _playlistDownloadProgress.value = 0f
+            _playlistDownloadStatus.value = "Preparando ${songs.size} canciones..."
+            val summary = repository.downloadPlaylistOffline(songs) { done, total, currentTitle ->
+                _playlistDownloadProgress.value = if (total > 0) done.toFloat() / total.toFloat() else 0f
+                _playlistDownloadStatus.value = if (done < total && currentTitle.isNotBlank()) {
+                    "Guardando ($done/$total): $currentTitle"
+                } else {
+                    "Finalizando..."
+                }
+            }
+            _downloadedSongIds.value = repository.getDownloadedSongIds()
+            _downloadingPlaylistId.value = null
+            _playlistDownloadProgress.value = 0f
+            _playlistDownloadStatus.value = null
+
+            val parts = buildList {
+                if (summary.downloadedFiles > 0) add("${summary.downloadedFiles} audio(s) descargado(s)")
+                if (summary.metadataAndLyricsSaved > 0) add("${summary.metadataAndLyricsSaved} ficha(s) + letras de YouTube")
+                if (summary.alreadyAvailable > 0) add("${summary.alreadyAvailable} ya guardada(s)")
+                if (summary.failed > 0) add("${summary.failed} con error")
+            }
+            val ytNote = if (summary.metadataAndLyricsSaved > 0) {
+                " (YouTube no permite extraer MP3 fuera de su app)"
+            } else ""
+            _snackbarMessage.emit(
+                "\"$playlistName\": ${parts.joinToString(" • ").ifBlank { "sin cambios" }}$ytNote"
+            )
+        }
+    }
+
+    fun importPlaylistFromUrl(
+        url: String,
+        downloadAll: Boolean = false,
+        onImported: (String) -> Unit,
+    ) {
         if (_isImportingPlaylist.value) return
         viewModelScope.launch {
             _isImportingPlaylist.value = true
@@ -612,6 +685,9 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
                     "Playlist \"${imported.title}\" importada con ${imported.songs.size} canciones$note"
                 )
                 onImported(playlistId)
+                if (downloadAll) {
+                    downloadPlaylist(playlistId, imported.songs, imported.title)
+                }
             }.onFailure { err ->
                 _importPlaylistStatus.value = null
                 _importPlaylistError.value = err.message ?: "No se pudo importar la playlist."
