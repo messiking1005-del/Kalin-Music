@@ -41,11 +41,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -66,8 +70,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -597,6 +603,7 @@ fun PlayingEqualizerBars(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SongRow(
     song: SongEntity,
@@ -615,6 +622,7 @@ fun SongRow(
     var menuExpanded by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val haptic = LocalHapticFeedback.current
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.97f else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
@@ -639,19 +647,95 @@ fun SongRow(
     }
 
     val rowShape = RoundedCornerShape(18.dp)
+    val dismissState = rememberSwipeToDismissBoxState(
+        positionalThreshold = { totalDistance -> totalDistance * 0.28f },
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onPlayNext()
+                    false
+                }
+                SwipeToDismissBoxValue.EndToStart -> {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleLike()
+                    false
+                }
+                SwipeToDismissBoxValue.Settled -> false
+            }
+        },
+    )
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .scale(scale)
-            .clip(rowShape)
-            .background(rowBg)
-            .glassMeshFinish(
-                shape = rowShape,
-                cornerRadiusDp = 18.dp,
-                highlightAlpha = if (isCurrent) 0.16f else 0.09f,
-                rimAlpha = if (isCurrent) 0.34f else 0.18f,
-            )
+    SwipeToDismissBox(
+        state = dismissState,
+        modifier = modifier.fillMaxWidth(),
+        backgroundContent = {
+            val direction = dismissState.dismissDirection
+            val isRight = direction == SwipeToDismissBoxValue.StartToEnd
+            val isLeft = direction == SwipeToDismissBoxValue.EndToStart
+            val bgColor = when {
+                isRight -> AquaCyan.copy(alpha = 0.28f)
+                isLeft -> NovaViolet.copy(alpha = 0.30f)
+                else -> Color.Transparent
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(rowShape)
+                    .background(bgColor)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = if (isRight) Alignment.CenterStart else Alignment.CenterEnd,
+            ) {
+                if (isRight) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QueueMusic,
+                            contentDescription = "Reproducir después",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Text(
+                            text = "Siguiente",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                        )
+                    }
+                } else if (isLeft) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (song.liked) "Quitar" else "Favorita",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                        )
+                        Icon(
+                            imageVector = if (song.liked) Icons.Rounded.FavoriteBorder else Icons.Rounded.Favorite,
+                            contentDescription = "Favorita",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+        },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .scale(scale)
+                .clip(rowShape)
+                .background(rowBg)
+                .glassMeshFinish(
+                    shape = rowShape,
+                    cornerRadiusDp = 18.dp,
+                    highlightAlpha = if (isCurrent) 0.16f else 0.09f,
+                    rimAlpha = if (isCurrent) 0.34f else 0.18f,
+                )
             .then(
                 if (isCurrent) {
                     Modifier.animatedLiquidGlassBorder(rowShape, widthDp = 1.35.dp, durationSec = 4.6f, alphaScale = 1.05f)
@@ -811,6 +895,7 @@ fun SongRow(
                     }
                 }
             }
+        }
         }
     }
 }

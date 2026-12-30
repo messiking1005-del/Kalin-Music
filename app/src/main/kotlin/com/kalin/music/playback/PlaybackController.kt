@@ -567,6 +567,37 @@ class PlaybackController(
         _state.update { it.copy(queue = q, currentIndex = newIdx) }
     }
 
+    /**
+     * Filtra únicamente las canciones próximas en la cola (después de currentIndex)
+     * sin interrumpir ni reiniciar la reproducción en curso.
+     * Devuelve la cantidad de canciones eliminadas.
+     */
+    fun filterUpcomingQueue(keepPredicate: (SongEntity) -> Boolean): Int {
+        val st = _state.value
+        if (st.queue.isEmpty() || st.currentIndex < 0) return 0
+        val keepCount = (st.currentIndex + 1).coerceIn(0, st.queue.size)
+        val prefix = st.queue.take(keepCount)
+        val upcoming = st.queue.drop(keepCount)
+        val filteredUpcoming = upcoming.filter(keepPredicate)
+        val removed = upcoming.size - filteredUpcoming.size
+        if (removed <= 0) return 0
+
+        val updatedQueue = prefix + filteredUpcoming
+        val needsSingle = singleSourceMode ||
+            updatedQueue.any { YouTubeMusicClient.extractVideoId(it.uri) != null }
+        if (!needsSingle && player.mediaItemCount >= keepCount) {
+            if (player.mediaItemCount > keepCount) {
+                player.removeMediaItems(keepCount, player.mediaItemCount)
+            }
+            if (filteredUpcoming.isNotEmpty()) {
+                player.addMediaItems(filteredUpcoming.map { it.toMediaItem() })
+            }
+        }
+        singleSourceMode = needsSingle
+        _state.update { it.copy(queue = updatedQueue) }
+        return removed
+    }
+
     fun togglePlayPause() {
         val st = _state.value
         if (st.queue.isEmpty()) return

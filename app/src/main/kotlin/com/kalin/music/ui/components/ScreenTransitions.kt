@@ -530,33 +530,35 @@ fun FullScreenPlayerTransition(
             }
 
             ScreenTransitionStyle.ZOOM_OUT, ScreenTransitionStyle.AUTO -> {
-                val eased = easeOutCubic(progress)
+                val eased = easeOutExpo(progress)
+                val cornerDp = (32f * (1f - eased)).dp
+                val artPalette = com.kalin.music.ui.theme.LocalArtworkPalette.current
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val s = 0.62f + 0.38f * eased
-                            scaleX = s
-                            scaleY = s
-                            translationY = size.height * 0.14f * (1f - eased)
-                            alpha = eased.coerceIn(0f, 1f)
-                            clip = glowAlpha > 0.04f
-                            shape = RoundedCornerShape((34f * (1f - eased)).dp)
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.96f)
+                            scaleX = 0.86f + 0.14f * eased
+                            scaleY = 0.18f + 0.82f * eased
+                            translationY = size.height * 0.08f * (1f - eased)
+                            alpha = (0.18f + 0.82f * easeOutCubic(progress)).coerceIn(0f, 1f)
+                            clip = glowAlpha > 0.03f
+                            shape = RoundedCornerShape(cornerDp)
                         }
                         .drawWithContent {
                             drawContent()
                             if (glowAlpha > 0.05f) {
-                                val outline = RoundedCornerShape((34f * (1f - eased)).dp)
+                                val outline = RoundedCornerShape(cornerDp)
                                     .createOutline(size, layoutDirection, this)
                                 drawOutline(
                                     outline = outline,
                                     brush = Brush.linearGradient(
                                         listOf(
-                                            AquaCyan.copy(alpha = 0.9f * glowAlpha),
-                                            NovaVioletSoft.copy(alpha = 0.85f * glowAlpha),
+                                            artPalette.softSecondary.copy(alpha = 0.9f * glowAlpha),
+                                            artPalette.softPrimary.copy(alpha = 0.85f * glowAlpha),
                                         )
                                     ),
-                                    style = Stroke(width = 2.6.dp.toPx()),
+                                    style = Stroke(width = 2.2.dp.toPx()),
                                 )
                             }
                         },

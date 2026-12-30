@@ -5,21 +5,29 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.kalin.music.KalinMusicApp
 import com.kalin.music.MainActivity
 import com.kalin.music.R
+import com.kalin.music.widget.KalinGlassWidgetProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -69,6 +77,23 @@ class KalinPlaybackService : Service() {
     private var isInForeground = false
     private var lastNotificationKey: String? = null
     private var lastSessionKey: String? = null
+    private var autoPauseHeadsetEnabled = true
+    private var autoPausedByHeadsetAtMs = 0L
+    private var noisyReceiverRegistered = false
+    private var audioManager: AudioManager? = null
+    private var audioDeviceCallback: AudioDeviceCallback? = null
+
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && autoPauseHeadsetEnabled) {
+                val st = playbackController.state.value
+                if (st.isPlaying || st.isResolvingStream) {
+                    autoPausedByHeadsetAtMs = System.currentTimeMillis()
+                    playbackController.pauseIfPlaying()
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -76,9 +101,16 @@ class KalinPlaybackService : Service() {
         playbackController = app.playbackController
         notificationManager = getSystemService(NotificationManager::class.java)
 
+        serviceScope.launch {
+            app.repository.userSettings.collectLatest { settings ->
+                autoPauseHeadsetEnabled = settings.autoPauseHeadset
+            }
+        }
+
         createNotificationChannel()
         initWakeLocks()
         initMediaSession()
+        registerHeadsetObservers()
         observePlaybackState()
     }
 
@@ -118,6 +150,7 @@ class KalinPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterHeadsetObservers()
         releaseWakeLocks()
         serviceScope.cancel()
         mediaSession?.run {
@@ -138,6 +171,15 @@ class KalinPlaybackService : Service() {
                 }
 
                 val notifKey = "${st.currentSong?.id}|${st.currentSong?.title}|${st.currentSong?.artist}|${st.isPlaying}|${st.isResolvingStream}"
+                if (notifKey != lastNotificationKey) {
+                    KalinGlassWidgetProvider.updateAllWidgets(
+                        context = this@KalinPlaybackService,
+                        title = st.currentSong?.title ?: getString(R.string.app_name),
+                        artist = st.currentSong?.artist ?: "Toca para reproducir",
+                        isPlaying = st.isPlaying || st.isResolvingStream,
+                    )
+                }
+
                 if (st.isPlaying || st.isResolvingStream) {
                     acquireWakeLocks()
                     if (notifKey != lastNotificationKey || !isInForeground) {
@@ -158,6 +200,65 @@ class KalinPlaybackService : Service() {
                     }
                 }
             }
+        }
+    }
+
+    private fun isHeadsetDevice(device: AudioDeviceInfo): Boolean {
+        return when (device.type) {
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_USB_HEADSET -> true
+            else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                device.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+        }
+    }
+
+    private fun registerHeadsetObservers() {
+        runCatching {
+            val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+            ContextCompat.registerReceiver(
+                this,
+                noisyReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+            noisyReceiverRegistered = true
+        }
+        runCatching {
+            val manager = getSystemService(AudioManager::class.java) ?: return
+            audioManager = manager
+            val callback = object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                    if (!autoPauseHeadsetEnabled) return
+                    val hasHeadset = addedDevices?.any { isHeadsetDevice(it) } == true
+                    if (!hasHeadset) return
+                    val pausedAt = autoPausedByHeadsetAtMs
+                    val elapsed = System.currentTimeMillis() - pausedAt
+                    if (pausedAt > 0L && elapsed in 0..600_000L) {
+                        val st = playbackController.state.value
+                        if (st.currentSong != null && !st.isPlaying && !st.isResolvingStream) {
+                            autoPausedByHeadsetAtMs = 0L
+                            playbackController.togglePlayPause()
+                        }
+                    }
+                }
+            }
+            audioDeviceCallback = callback
+            manager.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+        }
+    }
+
+    private fun unregisterHeadsetObservers() {
+        if (noisyReceiverRegistered) {
+            runCatching { unregisterReceiver(noisyReceiver) }
+            noisyReceiverRegistered = false
+        }
+        val callback = audioDeviceCallback
+        if (callback != null) {
+            runCatching { audioManager?.unregisterAudioDeviceCallback(callback) }
+            audioDeviceCallback = null
         }
     }
 

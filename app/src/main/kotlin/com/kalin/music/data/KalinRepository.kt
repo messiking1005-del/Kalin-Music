@@ -12,7 +12,11 @@ import com.kalin.music.data.db.SearchHistoryEntity
 import com.kalin.music.data.db.SongEntity
 import com.kalin.music.data.db.ThemeMode
 import com.kalin.music.data.lyrics.LrclibClient
+import com.kalin.music.data.backup.BackupRestoreSummary
+import com.kalin.music.data.backup.LibraryBackupManager
 import com.kalin.music.data.prefs.AppPreferences
+import com.kalin.music.data.prefs.SongBookmark
+import com.kalin.music.data.prefs.SongBookmarksStore
 import com.kalin.music.data.prefs.UserSettings
 import com.kalin.music.data.scanner.LocalMusicScanner
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +47,7 @@ class KalinRepository(private val context: Context) {
 
     private val dao = KalinDatabase.getInstance(context).kalinDao()
     private val prefs = AppPreferences(context)
+    private val bookmarksStore = SongBookmarksStore(context)
     private val metaPrefs = context.getSharedPreferences("kalin_song_meta", Context.MODE_PRIVATE)
     private val downloadsDir: File
         get() = File(context.filesDir, "downloads").apply { if (!exists()) mkdirs() }
@@ -56,6 +61,7 @@ class KalinRepository(private val context: Context) {
     val eqPresets: Flow<List<EqPresetEntity>> = dao.observeEqPresets()
     val lyricsCount: Flow<Int> = dao.observeLyricsCount()
     val userSettings: Flow<UserSettings> = prefs.settings
+    val bookmarks = bookmarksStore.bookmarks
 
     suspend fun initializeLibraryIfNeeded() {
         val builtInPresets = listOf(
@@ -488,7 +494,19 @@ class KalinRepository(private val context: Context) {
     suspend fun setLoudnessNormalize(enabled: Boolean) = prefs.setLoudnessNormalize(enabled)
     suspend fun setDefaultSpeed(speed: Float) = prefs.setDefaultSpeed(speed)
     suspend fun setAutoplayQueue(enabled: Boolean) = prefs.setAutoplayQueue(enabled)
+    suspend fun setAutoPauseHeadset(enabled: Boolean) = prefs.setAutoPauseHeadset(enabled)
     suspend fun setKeepScreenOn(enabled: Boolean) = prefs.setKeepScreenOn(enabled)
+
+    fun addBookmark(songId: String, positionMs: Long, label: String): SongBookmark =
+        bookmarksStore.add(songId, positionMs, label)
+
+    fun removeBookmark(bookmarkId: String) = bookmarksStore.remove(bookmarkId)
+
+    suspend fun exportBackupJson(): String =
+        LibraryBackupManager.buildBackupJson(dao, prefs, bookmarksStore)
+
+    suspend fun importBackupJson(rawJson: String): Result<BackupRestoreSummary> =
+        LibraryBackupManager.restoreBackupJson(rawJson, dao, prefs, bookmarksStore)
     suspend fun setVinylModeDefault(enabled: Boolean) = prefs.setVinylModeDefault(enabled)
     suspend fun setLyricsFontSize(sizeSp: Float) = prefs.setLyricsFontSize(sizeSp)
     suspend fun setAutoFetchLyrics(enabled: Boolean) = prefs.setAutoFetchLyrics(enabled)

@@ -30,6 +30,7 @@ data class UserSettings(
     val loudnessNormalize: Boolean = false,
     val defaultSpeed: Float = 1.0f,
     val autoplayQueue: Boolean = true,
+    val autoPauseHeadset: Boolean = true,
     val keepScreenOn: Boolean = false,
     val vinylModeDefault: Boolean = false,
     // Lyrics
@@ -60,6 +61,7 @@ class AppPreferences(private val context: Context) {
         val LOUDNESS_NORMALIZE = booleanPreferencesKey("loudness_normalize")
         val DEFAULT_SPEED = floatPreferencesKey("default_speed")
         val AUTOPLAY_QUEUE = booleanPreferencesKey("autoplay_queue")
+        val AUTO_PAUSE_HEADSET = booleanPreferencesKey("auto_pause_headset")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val VINYL_DEFAULT = booleanPreferencesKey("vinyl_default")
 
@@ -97,6 +99,7 @@ class AppPreferences(private val context: Context) {
             loudnessNormalize = prefs[Keys.LOUDNESS_NORMALIZE] ?: false,
             defaultSpeed = prefs[Keys.DEFAULT_SPEED] ?: 1.0f,
             autoplayQueue = prefs[Keys.AUTOPLAY_QUEUE] ?: true,
+            autoPauseHeadset = prefs[Keys.AUTO_PAUSE_HEADSET] ?: true,
             keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: false,
             vinylModeDefault = prefs[Keys.VINYL_DEFAULT] ?: false,
             lyricsFontSizeSp = prefs[Keys.LYRICS_FONT_SIZE] ?: 22f,
@@ -123,6 +126,7 @@ class AppPreferences(private val context: Context) {
     suspend fun setLoudnessNormalize(enabled: Boolean) = context.dataStore.edit { it[Keys.LOUDNESS_NORMALIZE] = enabled }
     suspend fun setDefaultSpeed(speed: Float) = context.dataStore.edit { it[Keys.DEFAULT_SPEED] = speed.coerceIn(0.5f, 2.0f) }
     suspend fun setAutoplayQueue(enabled: Boolean) = context.dataStore.edit { it[Keys.AUTOPLAY_QUEUE] = enabled }
+    suspend fun setAutoPauseHeadset(enabled: Boolean) = context.dataStore.edit { it[Keys.AUTO_PAUSE_HEADSET] = enabled }
     suspend fun setKeepScreenOn(enabled: Boolean) = context.dataStore.edit { it[Keys.KEEP_SCREEN_ON] = enabled }
     suspend fun setVinylModeDefault(enabled: Boolean) = context.dataStore.edit { it[Keys.VINYL_DEFAULT] = enabled }
 
@@ -144,6 +148,38 @@ class AppPreferences(private val context: Context) {
             prefs[Keys.BASS_BOOST] = bassBoost.coerceIn(0, 1000)
             prefs[Keys.LOUDNESS_GAIN] = loudnessGainMb.coerceIn(0, 1500)
             prefs[Keys.REVERB_PRESET] = reverbPreset.coerceIn(0, 5)
+        }
+    }
+
+    suspend fun applyBackupSettings(backup: com.kalin.music.data.backup.BackupSettings) {
+        val theme = ThemeMode.entries.firstOrNull { it.name == backup.themeMode } ?: ThemeMode.OBSIDIAN
+        val transition = ScreenTransitionStyle.entries.firstOrNull { it.name == backup.transitionStyle } ?: ScreenTransitionStyle.AUTO
+        val visual = AppVisualStyle.entries.firstOrNull { it.name == backup.visualStyle } ?: AppVisualStyle.MESH_GLASS_GRAIN
+        val safeBands = backup.bandLevels.takeIf { it.size == 5 } ?: listOf(0, 0, 0, 0, 0)
+        context.dataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = theme.name
+            prefs[Keys.DYNAMIC_ACCENT] = backup.dynamicAccent
+            prefs[Keys.AMBIENT_GLOW] = backup.ambientGlowStrength.coerceIn(0f, 1f)
+            prefs[Keys.TEXT_OUTLINE] = backup.textOutlineEnabled
+            prefs[Keys.SHOW_AUDIO_BADGES] = backup.showAudioBadges
+            prefs[Keys.TRANSITION_STYLE] = transition.name
+            prefs[Keys.VISUAL_STYLE] = visual.name
+            prefs[Keys.SKIP_SILENCE] = backup.skipSilence
+            prefs[Keys.CROSSFADE_SEC] = backup.crossfadeSeconds.coerceIn(0, 10)
+            prefs[Keys.LOUDNESS_NORMALIZE] = backup.loudnessNormalize
+            prefs[Keys.DEFAULT_SPEED] = backup.defaultSpeed.coerceIn(0.5f, 2.0f)
+            prefs[Keys.AUTOPLAY_QUEUE] = backup.autoplayQueue
+            prefs[Keys.AUTO_PAUSE_HEADSET] = backup.autoPauseHeadset
+            prefs[Keys.KEEP_SCREEN_ON] = backup.keepScreenOn
+            prefs[Keys.VINYL_DEFAULT] = backup.vinylModeDefault
+            prefs[Keys.LYRICS_FONT_SIZE] = backup.lyricsFontSizeSp.coerceIn(16f, 34f)
+            prefs[Keys.AUTO_FETCH_LYRICS] = backup.autoFetchLyrics
+            prefs[Keys.EQ_ENABLED] = backup.eqEnabled
+            prefs[Keys.ACTIVE_PRESET_ID] = backup.activePresetId
+            prefs[Keys.BASS_BOOST] = backup.bassBoost.coerceIn(0, 1000)
+            prefs[Keys.LOUDNESS_GAIN] = backup.loudnessGainMb.coerceIn(0, 1500)
+            prefs[Keys.REVERB_PRESET] = backup.reverbPreset.coerceIn(0, 5)
+            prefs[Keys.BAND_LEVELS] = safeBands.joinToString(",")
         }
     }
 }

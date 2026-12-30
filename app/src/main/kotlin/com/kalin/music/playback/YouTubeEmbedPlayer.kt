@@ -2,6 +2,7 @@ package com.kalin.music.playback
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.http.SslError
 import android.os.Handler
@@ -188,6 +189,8 @@ class YouTubeEmbedPlayer(
 
             webChromeClient = object : WebChromeClient() {
                 override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean = true
+                override fun getDefaultVideoPoster(): Bitmap =
+                    Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
             }
 
             webViewClient = object : WebViewClient() {

@@ -35,6 +35,7 @@ import com.kalin.music.data.db.ThemeMode
 import com.kalin.music.ui.theme.AquaCyan
 import com.kalin.music.ui.theme.AquaCyanDeep
 import com.kalin.music.ui.theme.AquaCyanSoft
+import com.kalin.music.ui.theme.LocalArtworkPalette
 import com.kalin.music.ui.theme.MidnightBlue
 import com.kalin.music.ui.theme.MidnightDeep
 import com.kalin.music.ui.theme.MidnightIndigo
@@ -66,6 +67,8 @@ uniform float uTime;
 uniform float uGlow;
 uniform float uIsLyrics;
 uniform float uDarker;
+uniform float3 uAccentA;
+uniform float3 uAccentB;
 
 float hash12(float2 p) {
     float3 p3 = fract(float3(p.xyx) * 0.1031);
@@ -96,15 +99,15 @@ half4 main(float2 fragCoord) {
     float w4 = exp(-dot(p - n4, p - n4) * 3.2);
     float w5 = exp(-dot(p - n5, p - n5) * 2.5);
 
-    // Paleta oficial AQUA NOVA – MIDNIGHT
+    // Paleta oficial AQUA NOVA – MIDNIGHT mezclada dinámicamente con la portada actual
     float3 midnight     = float3(0.000, 0.047, 0.231); // #000C3B
     float3 lyricsBase   = float3(0.000, 0.020, 0.098); // #000519
     float3 indigo       = float3(0.047, 0.039, 0.259); // #0C0A42
-    float3 novaViolet   = float3(0.690, 0.000, 0.847); // #B000D8
-    float3 violetSoft   = float3(0.816, 0.361, 0.922); // #D05CEB
-    float3 aquaCyan     = float3(0.000, 0.788, 0.788); // #00C9C9
-    float3 aquaDeep     = float3(0.000, 0.310, 0.361); // #004F5C
-    float3 aquaSoft     = float3(0.400, 0.902, 0.902); // #66E6E6
+    float3 novaViolet   = uAccentA;
+    float3 violetSoft   = mix(uAccentA, float3(1.0, 1.0, 1.0), 0.36);
+    float3 aquaCyan     = uAccentB;
+    float3 aquaDeep     = mix(lyricsBase, uAccentB, 0.42);
+    float3 aquaSoft     = mix(uAccentB, float3(1.0, 1.0, 1.0), 0.38);
 
     float energy = (0.58 + 0.42 * uGlow) * mix(1.0, 0.76, uDarker);
 
@@ -173,6 +176,7 @@ fun MeshGrainBackground(
 ) {
     val glowStrength = LocalGlowIntensity.current.coerceIn(0.25f, 1f)
     val clock = LocalAmbientClock.current
+    val palette = LocalArtworkPalette.current
     val isDarker = themeMode == ThemeMode.PURE_BLACK
 
     val shader = remember {
@@ -207,6 +211,8 @@ fun MeshGrainBackground(
                 glowStrength = glowStrength,
                 isLyricsMode = isLyricsMode,
                 isDarker = isDarker,
+                accentA = palette.primary,
+                accentB = palette.secondary,
             )
         } else {
             drawMeshGrainFallback(
@@ -216,6 +222,12 @@ fun MeshGrainBackground(
                 glowStrength = glowStrength,
                 isLyricsMode = isLyricsMode,
                 isDarker = isDarker,
+                accentA = palette.primary,
+                accentB = palette.secondary,
+                softA = palette.softPrimary,
+                softB = palette.softSecondary,
+                deepA = palette.deepPrimary,
+                deepB = palette.deepSecondary,
                 grainPaint = grainPaint,
             )
         }
@@ -236,12 +248,16 @@ private fun DrawScope.drawMeshGrainShader(
     glowStrength: Float,
     isLyricsMode: Boolean,
     isDarker: Boolean,
+    accentA: Color,
+    accentB: Color,
 ) {
     shader.setFloatUniform("uResolution", w, h)
     shader.setFloatUniform("uTime", angle)
     shader.setFloatUniform("uGlow", glowStrength)
     shader.setFloatUniform("uIsLyrics", if (isLyricsMode) 1f else 0f)
     shader.setFloatUniform("uDarker", if (isDarker) 1f else 0f)
+    shader.setFloatUniform("uAccentA", accentA.red, accentA.green, accentA.blue)
+    shader.setFloatUniform("uAccentB", accentB.red, accentB.green, accentB.blue)
     drawIntoCanvas { canvas ->
         nativePaint.shader = shader
         canvas.nativeCanvas.drawRect(0f, 0f, w, h, nativePaint)
@@ -255,6 +271,12 @@ private fun DrawScope.drawMeshGrainFallback(
     glowStrength: Float,
     isLyricsMode: Boolean,
     isDarker: Boolean,
+    accentA: Color,
+    accentB: Color,
+    softA: Color,
+    softB: Color,
+    deepA: Color,
+    deepB: Color,
     grainPaint: AndroidPaint,
 ) {
     val baseTop = if (isLyricsMode) Color(0xFF000414) else if (isDarker) MidnightLyricsBase else MidnightDeep
@@ -267,12 +289,12 @@ private fun DrawScope.drawMeshGrainFallback(
 
     val mult = (0.55f + 0.45f * glowStrength) * (if (isLyricsMode) 0.56f else 1f) * (if (isDarker) 0.78f else 1f)
     val nodes = listOf(
-        Triple(Offset(w * (0.16f + 0.14f * sin(angle * 0.8f)), h * (0.18f + 0.10f * cos(angle * 0.7f))), w * 0.92f, NovaViolet to 0.44f * mult),
-        Triple(Offset(w * (0.86f + 0.12f * cos(angle * 0.7f)), h * (0.28f + 0.12f * sin(angle * 0.9f))), w * 0.88f, AquaCyan to 0.44f * mult),
-        Triple(Offset(w * (0.38f + 0.16f * cos(angle * 0.6f + 1.2f)), h * (0.52f + 0.11f * sin(angle * 0.8f))), w * 0.86f, NovaVioletSoft to 0.24f * mult),
-        Triple(Offset(w * (0.80f + 0.13f * sin(angle * 0.8f + 2.0f)), h * (0.76f + 0.10f * cos(angle * 0.6f))), w * 0.90f, AquaCyanSoft to 0.30f * mult),
-        Triple(Offset(w * (0.18f + 0.14f * sin(angle * 0.7f + 3.1f)), h * (0.84f + 0.08f * cos(angle * 0.8f))), w * 0.84f, NovaVioletDeep to 0.46f * mult),
-        Triple(Offset(w * (0.58f + 0.14f * cos(angle * 0.5f + 2.6f)), h * (0.42f + 0.12f * sin(angle * 0.6f))), w * 0.76f, AquaCyanDeep to 0.36f * mult),
+        Triple(Offset(w * (0.16f + 0.14f * sin(angle * 0.8f)), h * (0.18f + 0.10f * cos(angle * 0.7f))), w * 0.92f, accentA to 0.44f * mult),
+        Triple(Offset(w * (0.86f + 0.12f * cos(angle * 0.7f)), h * (0.28f + 0.12f * sin(angle * 0.9f))), w * 0.88f, accentB to 0.44f * mult),
+        Triple(Offset(w * (0.38f + 0.16f * cos(angle * 0.6f + 1.2f)), h * (0.52f + 0.11f * sin(angle * 0.8f))), w * 0.86f, softA to 0.24f * mult),
+        Triple(Offset(w * (0.80f + 0.13f * sin(angle * 0.8f + 2.0f)), h * (0.76f + 0.10f * cos(angle * 0.6f))), w * 0.90f, softB to 0.30f * mult),
+        Triple(Offset(w * (0.18f + 0.14f * sin(angle * 0.7f + 3.1f)), h * (0.84f + 0.08f * cos(angle * 0.8f))), w * 0.84f, deepA to 0.46f * mult),
+        Triple(Offset(w * (0.58f + 0.14f * cos(angle * 0.5f + 2.6f)), h * (0.42f + 0.12f * sin(angle * 0.6f))), w * 0.76f, deepB to 0.36f * mult),
     )
     nodes.forEach { (center, radius, colorAlpha) ->
         drawCircle(

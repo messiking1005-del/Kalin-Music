@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.RestorePage
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Button
@@ -91,12 +93,15 @@ fun SettingsScreen(
     onSetLoudnessNormalize: (Boolean) -> Unit,
     onSetDefaultSpeed: (Float) -> Unit,
     onSetAutoplayQueue: (Boolean) -> Unit,
+    onSetAutoPauseHeadset: (Boolean) -> Unit = {},
     onSetKeepScreenOn: (Boolean) -> Unit,
     onSetVinylModeDefault: (Boolean) -> Unit,
     onSetLyricsFontSize: (Float) -> Unit,
     onSetAutoFetchLyrics: (Boolean) -> Unit,
     onOpenEqualizer: () -> Unit,
     onExportCsv: () -> Unit,
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {},
     onClearSearchHistory: () -> Unit,
     onClearLyricsCache: () -> Unit,
     contentBottomPadding: Dp,
@@ -360,6 +365,12 @@ fun SettingsScreen(
                     checked = settings.autoplayQueue,
                     onCheckedChange = onSetAutoplayQueue,
                 )
+                SettingsToggleRow(
+                    title = "Pausar / retomar con audífonos",
+                    subtitle = "Pausa al desconectar y retoma al volver a conectar Bluetooth o cable (sin permisos extra)",
+                    checked = settings.autoPauseHeadset,
+                    onCheckedChange = onSetAutoPauseHeadset,
+                )
             }
         }
 
@@ -459,6 +470,28 @@ fun SettingsScreen(
                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Exportar biblioteca CSV")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = onExportBackup,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_export_backup_button"),
+                    ) {
+                        Icon(Icons.Rounded.Backup, contentDescription = null, tint = NeonAqua, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Respaldo .json", color = Color.White)
+                    }
+                    OutlinedButton(
+                        onClick = onImportBackup,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_import_backup_button"),
+                    ) {
+                        Icon(Icons.Rounded.RestorePage, contentDescription = null, tint = NeonAqua, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Restaurar", color = Color.White)
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = onClearSearchHistory, modifier = Modifier.weight(1f)) {

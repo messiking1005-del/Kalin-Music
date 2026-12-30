@@ -2,7 +2,11 @@ package com.kalin.music.ui.components
 
 import android.os.Build
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +26,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -57,6 +63,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -109,6 +116,7 @@ private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
  *   y partículas de luz muy tenues que se disuelven al ritmo real de la canción.
  * - Respeta reproducción, pausa, cambio de canción y desplazamiento manual.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LyricFlowCinematicPanel(
     song: SongEntity,
@@ -120,9 +128,12 @@ fun LyricFlowCinematicPanel(
     onSeek: (Long) -> Unit,
     onFetchOnline: () -> Unit,
     onAdjustOffset: (Int) -> Unit,
+    onShareLyrics: ((List<String>) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val lines = remember(lyrics?.syncedLrc) { LrclibClient.parseLrc(lyrics?.syncedLrc.orEmpty()) }
+    var selectionMode by remember(song.id) { mutableStateOf(false) }
+    val selectedIndices = remember(song.id) { mutableStateListOf<Int>() }
     val activeIdx = remember(lines, positionMs) {
         if (lines.isEmpty()) 0
         else lines.indexOfLast { it.timestampMs <= positionMs }.coerceAtLeast(0)
@@ -297,6 +308,62 @@ fun LyricFlowCinematicPanel(
                         )
                     }
                 }
+                if (onShareLyrics != null && lines.isNotEmpty()) {
+                    AnimatedGlowIconButton(
+                        onClick = {
+                            if (selectionMode) {
+                                val chosen = selectedIndices.sorted().mapNotNull { lines.getOrNull(it)?.text }
+                                if (chosen.isNotEmpty()) {
+                                    onShareLyrics(chosen)
+                                }
+                                selectionMode = false
+                                selectedIndices.clear()
+                            } else {
+                                selectionMode = true
+                                if (selectedIndices.isEmpty() && activeIdx in lines.indices) {
+                                    selectedIndices.add(activeIdx)
+                                }
+                            }
+                        },
+                        active = selectionMode,
+                        modifier = Modifier.testTag("lyrics_share_card_button"),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Share,
+                            contentDescription = if (selectionMode) "Compartir tarjeta de letras" else "Seleccionar frases para tarjeta",
+                            tint = if (selectionMode) Color.White else AquaCyanSoft,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+            }
+        }
+        if (selectionMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0x5500C9C9))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Toca hasta 4 frases (${selectedIndices.size}/4) y pulsa Compartir",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = {
+                        selectionMode = false
+                        selectedIndices.clear()
+                    },
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Text("Cancelar", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
 
@@ -451,12 +518,35 @@ fun LyricFlowCinematicPanel(
                                 }
                             }
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable(
+                            .then(
+                                if (selectionMode && idx in selectedIndices) {
+                                    Modifier
+                                        .background(AquaCyan.copy(alpha = 0.25f))
+                                        .border(1.2.dp, AquaCyanSoft, RoundedCornerShape(14.dp))
+                                } else Modifier
+                            )
+                            .combinedClickable(
                                 interactionSource = interaction,
                                 indication = null,
                                 onClick = {
-                                    userDraggingUntilMs = 0L
-                                    onSeek(line.timestampMs)
+                                    if (selectionMode) {
+                                        if (idx in selectedIndices) {
+                                            selectedIndices.remove(idx)
+                                        } else if (selectedIndices.size < 4) {
+                                            selectedIndices.add(idx)
+                                        }
+                                    } else {
+                                        userDraggingUntilMs = 0L
+                                        onSeek(line.timestampMs)
+                                    }
+                                },
+                                onLongClick = {
+                                    if (onShareLyrics != null) {
+                                        selectionMode = true
+                                        if (idx !in selectedIndices && selectedIndices.size < 4) {
+                                            selectedIndices.add(idx)
+                                        }
+                                    }
                                 },
                             )
                             .padding(horizontal = 12.dp, vertical = 4.dp)

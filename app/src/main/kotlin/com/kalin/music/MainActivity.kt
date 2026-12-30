@@ -97,6 +97,8 @@ import com.kalin.music.ui.theme.AquaCyanSoft
 import com.kalin.music.ui.theme.ElectricCyan
 import com.kalin.music.ui.theme.FrostedGlassMenu
 import com.kalin.music.ui.theme.KalinMusicTheme
+import com.kalin.music.ui.theme.LocalArtworkPalette
+import com.kalin.music.ui.theme.rememberArtworkPalette
 
 class MainActivity : ComponentActivity() {
     private val viewModel: KalinViewModel by viewModels()
@@ -153,6 +155,7 @@ private fun KalinRoot(viewModel: KalinViewModel) {
     val downloadingPlaylistId by viewModel.downloadingPlaylistId.collectAsStateWithLifecycle()
     val playlistDownloadProgress by viewModel.playlistDownloadProgress.collectAsStateWithLifecycle()
     val playlistDownloadStatus by viewModel.playlistDownloadStatus.collectAsStateWithLifecycle()
+    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(TopTab.HOME) }
     var showPlayerSheet by remember { mutableStateOf(false) }
@@ -171,6 +174,49 @@ private fun KalinRoot(viewModel: KalinViewModel) {
         contract = ActivityResultContracts.RequestPermission(),
         onResult = {},
     )
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportFullBackup { json ->
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { stream ->
+                        stream.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                }.onSuccess {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Respaldo guardado correctamente",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }.onFailure {
+                    android.widget.Toast.makeText(
+                        context,
+                        "No se pudo escribir el archivo",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val content = runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            if (!content.isNullOrBlank()) {
+                viewModel.importFullBackup(content)
+            } else {
+                android.widget.Toast.makeText(
+                    context,
+                    "No se pudo leer el archivo seleccionado",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -205,8 +251,13 @@ private fun KalinRoot(viewModel: KalinViewModel) {
         playback.errorMessage?.let { snackbarHostState.showSnackbar(it) }
     }
 
+    val artworkPalette = rememberArtworkPalette(
+        artworkUri = playback.currentSong?.artworkUri,
+        enabled = settings.dynamicAccent,
+        fallbackAccentHex = playback.currentSong?.accentHex,
+    )
     val accent = if (settings.dynamicAccent && playback.currentSong != null) {
-        Color(playback.currentSong!!.accentHex)
+        artworkPalette.secondary
     } else ElectricCyan
 
     val bottomPadding = if (playback.currentSong != null) 182.dp else 108.dp
@@ -219,13 +270,16 @@ private fun KalinRoot(viewModel: KalinViewModel) {
             LocalGlowIntensity provides settings.ambientGlowStrength,
             LocalTextOutlineEnabled provides settings.textOutlineEnabled,
             LocalVisualStyle provides settings.visualStyle,
+            LocalArtworkPalette provides artworkPalette,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 // Reproductor oficial YouTube IFrame API (audio en segundo plano O video oficial visible sin reiniciar)
                 val density = LocalDensity.current
                 val currentIsYt = playback.currentSong?.let { YouTubeMusicClient.extractVideoId(it.uri) != null } == true
                 val activeVideoBounds = videoSlotBounds?.takeIf {
-                    isVideoMode && showPlayerSheet && currentIsYt && it.width > 10f && it.height > 10f
+                    isVideoMode && showPlayerSheet && currentIsYt &&
+                        playback.errorMessage == null &&
+                        it.width > 10f && it.height > 10f
                 }
                 val webViewModifier = if (activeVideoBounds != null) {
                     val wDp = with(density) { activeVideoBounds.width.toDp() }
@@ -247,8 +301,19 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                         .size(240.dp)
                         .alpha(0.01f)
                 }
+                val isVideoOverlayVisible = activeVideoBounds != null
                 AndroidView(
                     factory = { ctx -> viewModel.playbackController.attachYouTubeWebView(ctx) },
+                    update = { wv ->
+                        val prevVisible = wv.tag as? Boolean
+                        if (prevVisible != isVideoOverlayVisible) {
+                            wv.tag = isVideoOverlayVisible
+                            wv.onResume()
+                            wv.resumeTimers()
+                            wv.requestLayout()
+                            wv.invalidate()
+                        }
+                    },
                     onRelease = { wv -> (wv.parent as? ViewGroup)?.removeView(wv) },
                     modifier = webViewModifier,
                 )
@@ -448,6 +513,7 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                     onSetLoudnessNormalize = viewModel::setLoudnessNormalize,
                                     onSetDefaultSpeed = viewModel::setDefaultSpeed,
                                     onSetAutoplayQueue = viewModel::setAutoplayQueue,
+                                    onSetAutoPauseHeadset = viewModel::setAutoPauseHeadset,
                                     onSetKeepScreenOn = viewModel::setKeepScreenOn,
                                     onSetVinylModeDefault = viewModel::setVinylModeDefault,
                                     onSetLyricsFontSize = viewModel::setLyricsFontSize,
@@ -466,6 +532,12 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                                 )
                                             }
                                         }
+                                    },
+                                    onExportBackup = {
+                                        exportBackupLauncher.launch("kalin_music_503_backup.json")
+                                    },
+                                    onImportBackup = {
+                                        importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                                     },
                                     onClearSearchHistory = viewModel::clearSearchHistory,
                                     onClearLyricsCache = viewModel::clearLyricsCache,
@@ -635,6 +707,11 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                 onMoveQueueItem = viewModel.playbackController::moveQueueItem,
                                 onRemoveQueueItem = viewModel.playbackController::removeFromQueue,
                                 onVideoSlotBoundsChanged = { bounds -> videoSlotBounds = bounds },
+                                bookmarks = bookmarks,
+                                onAddBookmark = viewModel::addSongBookmark,
+                                onRemoveBookmark = viewModel::removeSongBookmark,
+                                onFilterRemixes = viewModel::filterOutRemixesAndLive,
+                                onFilterArtist = viewModel::filterOutCurrentArtist,
                             )
                         }
                     }

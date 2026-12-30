@@ -26,6 +26,7 @@ import com.kalin.music.data.db.ThemeMode
 import com.kalin.music.ui.theme.AquaCyan
 import com.kalin.music.ui.theme.AquaCyanDeep
 import com.kalin.music.ui.theme.AquaCyanSoft
+import com.kalin.music.ui.theme.LocalArtworkPalette
 import com.kalin.music.ui.theme.MidnightBlue
 import com.kalin.music.ui.theme.MidnightDeep
 import com.kalin.music.ui.theme.MidnightIndigo
@@ -110,6 +111,8 @@ uniform float uTime;
 uniform float uGlow;
 uniform float uIsLyrics;
 uniform float uDarker;
+uniform float3 uAccentA;
+uniform float3 uAccentB;
 
 float2 warp(float2 p, float t) {
     float2 q = p;
@@ -138,10 +141,10 @@ half4 main(float2 fragCoord) {
 
     float3 midnight = float3(0.0, 0.047, 0.231);
     float3 lyricsBase = float3(0.0, 0.020, 0.098);
-    float3 novaViolet = float3(0.690, 0.0, 0.847);
-    float3 aquaCyan = float3(0.0, 0.788, 0.788);
-    float3 softCyan = float3(0.38, 0.90, 0.90);
-    float3 softViolet = float3(0.82, 0.36, 0.92);
+    float3 novaViolet = uAccentA;
+    float3 aquaCyan = uAccentB;
+    float3 softCyan = mix(uAccentB, float3(1.0, 1.0, 1.0), 0.36);
+    float3 softViolet = mix(uAccentA, float3(1.0, 1.0, 1.0), 0.36);
 
     float intensity = (0.48 + 0.52 * uGlow) * mix(1.0, 0.76, uDarker);
 
@@ -219,6 +222,7 @@ private fun ClassicLiquidGlassCanvas(
 ) {
     val glowStrength = LocalGlowIntensity.current.coerceIn(0.25f, 1f)
     val clock = LocalAmbientClock.current
+    val palette = LocalArtworkPalette.current
 
     val isDarker = themeMode == ThemeMode.PURE_BLACK
 
@@ -249,19 +253,27 @@ private fun ClassicLiquidGlassCanvas(
                 glowStrength = glowStrength,
                 isLyricsMode = isLyricsMode,
                 isDarker = isDarker,
+                accentA = palette.primary,
+                accentB = palette.secondary,
             )
         } else {
             if (isLyricsMode) {
-                drawSoftMidnightLyricsFallback(w, h, angle, glowStrength)
+                drawSoftMidnightLyricsFallback(
+                    w, h, angle, glowStrength,
+                    palette.primary, palette.secondary, palette.softPrimary, palette.softSecondary, palette.deepPrimary, palette.deepSecondary
+                )
             } else {
-                drawSoftLiquidPrismFallback(w, h, angle, glowStrength, isDarker)
+                drawSoftLiquidPrismFallback(
+                    w, h, angle, glowStrength, isDarker,
+                    palette.primary, palette.secondary, palette.softPrimary, palette.softSecondary, palette.deepPrimary, palette.deepSecondary
+                )
             }
         }
 
         // Orbes y partículas luminosas sutiles en constante desplazamiento fuera de Letras
         if (!isLyricsMode) {
             val intensity = (0.48f + 0.52f * glowStrength) * if (isDarker) 0.78f else 1f
-            drawSubtleOrbsAndParticles(w, h, angle, intensity)
+            drawSubtleOrbsAndParticles(w, h, angle, intensity, palette.primary, palette.secondary, palette.softPrimary, palette.softSecondary)
         }
     }
 }
@@ -280,12 +292,16 @@ private fun DrawScope.drawShaderLiquidPrism(
     glowStrength: Float,
     isLyricsMode: Boolean,
     isDarker: Boolean,
+    accentA: Color,
+    accentB: Color,
 ) {
     shader.setFloatUniform("uResolution", w, h)
     shader.setFloatUniform("uTime", angle)
     shader.setFloatUniform("uGlow", glowStrength)
     shader.setFloatUniform("uIsLyrics", if (isLyricsMode) 1f else 0f)
     shader.setFloatUniform("uDarker", if (isDarker) 1f else 0f)
+    shader.setFloatUniform("uAccentA", accentA.red, accentA.green, accentA.blue)
+    shader.setFloatUniform("uAccentB", accentB.red, accentB.green, accentB.blue)
     drawIntoCanvas { canvas ->
         nativePaint.shader = shader
         canvas.nativeCanvas.drawRect(0f, 0f, w, h, nativePaint)
@@ -302,6 +318,12 @@ private fun DrawScope.drawSoftLiquidPrismFallback(
     angle: Float,
     glowStrength: Float,
     isDarker: Boolean,
+    accentA: Color,
+    accentB: Color,
+    softA: Color,
+    softB: Color,
+    deepA: Color,
+    deepB: Color,
 ) {
     val topBase = if (isDarker) MidnightLyricsBase else MidnightDeep
     val midBase = if (isDarker) MidnightDeep else MidnightBlue
@@ -327,39 +349,39 @@ private fun DrawScope.drawSoftLiquidPrismFallback(
         width = w * 1.48f,
         height = h * 0.74f,
         rotationDeg = -22f + 16f * sin(angle),
-        innerColor = NovaVioletSoft.copy(alpha = 0.28f * intensity),
-        midColor = NovaViolet.copy(alpha = 0.20f * intensity),
+        innerColor = softA.copy(alpha = 0.28f * intensity),
+        midColor = accentA.copy(alpha = 0.20f * intensity),
     )
     drawSoftLiquidLobe(
         center = Offset(w * (0.82f + 0.20f * cos(angle)), h * (0.38f + 0.14f * sin(angle))),
         width = w * 1.52f,
         height = h * 0.70f,
         rotationDeg = 28f + 18f * cos(angle),
-        innerColor = AquaCyanSoft.copy(alpha = 0.28f * intensity),
-        midColor = AquaCyan.copy(alpha = 0.20f * intensity),
+        innerColor = softB.copy(alpha = 0.28f * intensity),
+        midColor = accentB.copy(alpha = 0.20f * intensity),
     )
     drawSoftLiquidLobe(
         center = Offset(w * (0.48f + 0.24f * cos(angle + 1.4f)), h * (0.56f + 0.13f * sin(angle))),
         width = w * 1.58f,
         height = h * 0.60f,
         rotationDeg = -14f + 14f * sin(angle * 2f),
-        innerColor = AquaCyan.copy(alpha = 0.25f * intensity),
-        midColor = NovaVioletDeep.copy(alpha = 0.20f * intensity),
+        innerColor = accentB.copy(alpha = 0.25f * intensity),
+        midColor = deepA.copy(alpha = 0.20f * intensity),
     )
     drawSoftLiquidLobe(
         center = Offset(w * (0.26f + 0.22f * sin(angle + 2.5f)), h * (0.80f + 0.10f * cos(angle))),
         width = w * 1.46f,
         height = h * 0.64f,
         rotationDeg = 18f - 14f * cos(angle),
-        innerColor = NovaViolet.copy(alpha = 0.26f * intensity),
-        midColor = AquaCyanDeep.copy(alpha = 0.18f * intensity),
+        innerColor = accentA.copy(alpha = 0.26f * intensity),
+        midColor = deepB.copy(alpha = 0.18f * intensity),
     )
     drawSoftLiquidLobe(
         center = Offset(w * (0.76f + 0.18f * cos(angle + 3.1f)), h * (0.84f - 0.10f * sin(angle))),
         width = w * 1.40f,
         height = h * 0.56f,
         rotationDeg = -26f + 14f * sin(angle),
-        innerColor = AquaCyanSoft.copy(alpha = 0.22f * intensity),
+        innerColor = softB.copy(alpha = 0.22f * intensity),
         midColor = MidnightBlue.copy(alpha = 0.16f),
     )
 
@@ -368,8 +390,8 @@ private fun DrawScope.drawSoftLiquidPrismFallback(
         brush = Brush.linearGradient(
             colors = listOf(
                 Color.Transparent,
-                AquaCyanSoft.copy(alpha = 0.08f * intensity),
-                NovaVioletSoft.copy(alpha = 0.06f * intensity),
+                softB.copy(alpha = 0.08f * intensity),
+                softA.copy(alpha = 0.06f * intensity),
                 Color.Transparent,
             ),
             start = Offset(sheenX - w * 0.55f, 0f),
@@ -388,6 +410,12 @@ private fun DrawScope.drawSoftMidnightLyricsFallback(
     h: Float,
     angle: Float,
     glowStrength: Float,
+    accentA: Color,
+    accentB: Color,
+    softA: Color,
+    softB: Color,
+    deepA: Color,
+    deepB: Color,
 ) {
     drawRect(
         brush = Brush.linearGradient(
@@ -409,39 +437,39 @@ private fun DrawScope.drawSoftMidnightLyricsFallback(
         width = w * 1.48f,
         height = h * 0.74f,
         rotationDeg = -22f + 16f * sin(angle),
-        innerColor = NovaVioletSoft.copy(alpha = 0.11f * subtle),
-        midColor = NovaViolet.copy(alpha = 0.08f * subtle),
+        innerColor = softA.copy(alpha = 0.11f * subtle),
+        midColor = accentA.copy(alpha = 0.08f * subtle),
     )
     drawSoftLiquidLobe(
         center = Offset(w * (0.82f + 0.20f * cos(angle)), h * (0.38f + 0.14f * sin(angle))),
         width = w * 1.52f,
         height = h * 0.70f,
         rotationDeg = 28f + 18f * cos(angle),
-        innerColor = AquaCyanSoft.copy(alpha = 0.20f * subtle),
-        midColor = AquaCyan.copy(alpha = 0.14f * subtle),
+        innerColor = softB.copy(alpha = 0.20f * subtle),
+        midColor = accentB.copy(alpha = 0.14f * subtle),
     )
     drawSoftLiquidLobe(
         center = Offset(w * (0.48f + 0.24f * cos(angle + 1.4f)), h * (0.56f + 0.13f * sin(angle))),
         width = w * 1.58f,
         height = h * 0.60f,
         rotationDeg = -14f + 14f * sin(angle * 2f),
-        innerColor = AquaCyan.copy(alpha = 0.18f * subtle),
-        midColor = NovaVioletDeep.copy(alpha = 0.09f * subtle),
+        innerColor = accentB.copy(alpha = 0.18f * subtle),
+        midColor = deepA.copy(alpha = 0.09f * subtle),
     )
     drawSoftLiquidLobe(
         center = Offset(w * (0.26f + 0.22f * sin(angle + 2.5f)), h * (0.80f + 0.10f * cos(angle))),
         width = w * 1.46f,
         height = h * 0.64f,
         rotationDeg = 18f - 14f * cos(angle),
-        innerColor = NovaViolet.copy(alpha = 0.10f * subtle),
-        midColor = AquaCyanDeep.copy(alpha = 0.13f * subtle),
+        innerColor = accentA.copy(alpha = 0.10f * subtle),
+        midColor = deepB.copy(alpha = 0.13f * subtle),
     )
     drawSoftLiquidLobe(
         center = Offset(w * (0.76f + 0.18f * cos(angle + 3.1f)), h * (0.84f - 0.10f * sin(angle))),
         width = w * 1.40f,
         height = h * 0.56f,
         rotationDeg = -26f + 14f * sin(angle),
-        innerColor = AquaCyanSoft.copy(alpha = 0.14f * subtle),
+        innerColor = softB.copy(alpha = 0.14f * subtle),
         midColor = MidnightBlue.copy(alpha = 0.12f),
     )
 
@@ -450,8 +478,8 @@ private fun DrawScope.drawSoftMidnightLyricsFallback(
         brush = Brush.linearGradient(
             colors = listOf(
                 Color.Transparent,
-                AquaCyanSoft.copy(alpha = 0.05f * subtle),
-                NovaVioletSoft.copy(alpha = 0.04f * subtle),
+                softB.copy(alpha = 0.05f * subtle),
+                softA.copy(alpha = 0.04f * subtle),
                 Color.Transparent,
             ),
             start = Offset(sheenX - w * 0.55f, 0f),
@@ -495,13 +523,17 @@ private fun DrawScope.drawSubtleOrbsAndParticles(
     h: Float,
     angle: Float,
     intensity: Float,
+    accentA: Color,
+    accentB: Color,
+    softA: Color,
+    softB: Color,
 ) {
     ambientOrbs.forEach { orb ->
         val cx = w * (orb.baseX + orb.driftX * sin(angle * orb.freqX + orb.phase))
         val cy = h * (orb.baseY + orb.driftY * cos(angle * orb.freqY + orb.phase))
         val radius = w * orb.radiusFactor
-        val baseColor = if (orb.isCyan) AquaCyan else NovaViolet
-        val coreColor = if (orb.isCyan) AquaCyanSoft else NovaVioletSoft
+        val baseColor = if (orb.isCyan) accentB else accentA
+        val coreColor = if (orb.isCyan) softB else softA
         drawCircle(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
@@ -523,7 +555,7 @@ private fun DrawScope.drawSubtleOrbsAndParticles(
         val py = h * (1.04f - progress * 1.12f)
         val fade = sin(progress * PI).toFloat().coerceIn(0f, 1f)
         val a = fade * pt.alpha * intensity
-        val color = if (pt.isCyan) AquaCyanSoft else NovaVioletSoft
+        val color = if (pt.isCyan) softB else softA
         val r = pt.radiusDp.dp.toPx()
 
         drawCircle(

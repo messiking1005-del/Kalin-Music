@@ -34,14 +34,19 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -53,6 +58,9 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -98,6 +106,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -118,12 +127,16 @@ import com.kalin.music.ui.components.LiquidGlassMode
 import com.kalin.music.ui.components.LocalAmbientClock
 import com.kalin.music.ui.components.LyricFlowCinematicPanel
 import com.kalin.music.ui.components.LyricsOffsetDialog
+import com.kalin.music.data.prefs.SongBookmark
 import com.kalin.music.ui.components.SongActionsMenuDialog
+import com.kalin.music.ui.components.SongBookmarksDialog
 import com.kalin.music.ui.components.SongInfoDialog
 import com.kalin.music.ui.components.animatedLiquidGlassBorder
 import com.kalin.music.ui.components.clockAngleDeg
 import com.kalin.music.ui.components.clockPulse
 import com.kalin.music.ui.components.formatDuration
+import com.kalin.music.ui.components.shareLyricCard
+import com.kalin.music.ui.theme.LocalArtworkPalette
 import com.kalin.music.ui.theme.AquaCyan
 import com.kalin.music.ui.theme.AquaCyanSoft
 import com.kalin.music.ui.theme.ElectricCyan
@@ -192,8 +205,16 @@ fun NowPlayingScreen(
     onMoveQueueItem: (Int, Int) -> Unit,
     onRemoveQueueItem: (Int) -> Unit,
     onVideoSlotBoundsChanged: (Rect?) -> Unit,
+    bookmarks: List<SongBookmark> = emptyList(),
+    onAddBookmark: (SongEntity, Long, String) -> Unit = { _, _, _ -> },
+    onRemoveBookmark: (String) -> Unit = {},
+    onFilterRemixes: () -> Unit = {},
+    onFilterArtist: () -> Unit = {},
 ) {
     val song = playback.currentSong ?: return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val artworkPalette = LocalArtworkPalette.current
     var panelMode by remember { mutableStateOf(PlayerPanelMode.ARTWORK) }
     var vinylMode by remember(vinylModeDefault) { mutableStateOf(vinylModeDefault) }
     var isDraggingWave by remember { mutableStateOf(false) }
@@ -201,6 +222,9 @@ fun NowPlayingScreen(
     var showActionsMenu by remember { mutableStateOf(false) }
     var showSongInfo by remember { mutableStateOf(false) }
     var showLyricsOffsetDialog by remember { mutableStateOf(false) }
+    var showDriveMode by remember { mutableStateOf(false) }
+    var showBookmarksDialog by remember { mutableStateOf(false) }
+    val songBookmarks = remember(bookmarks, song.id) { bookmarks.filter { it.songId == song.id } }
 
     val currentIsYt = remember(song.uri) { YouTubeMusicClient.extractVideoId(song.uri) != null }
     val showVideoFrame = isVideoMode && currentIsYt
@@ -310,6 +334,14 @@ fun NowPlayingScreen(
                         iconSizeDp = 19.dp,
                         active = playback.speed != 1f,
                         tint = if (playback.speed != 1f) NeonAqua else Color.White,
+                    )
+                    AnimatedGlassCircleButton(
+                        icon = Icons.Rounded.DirectionsCar,
+                        contentDescription = "Modo conducción",
+                        onClick = { showDriveMode = true },
+                        sizeDp = 40.dp,
+                        iconSizeDp = 19.dp,
+                        modifier = Modifier.testTag("player_drive_mode_button"),
                     )
                     AnimatedGlassCircleButton(
                         icon = Icons.Rounded.Equalizer,
@@ -449,6 +481,84 @@ fun NowPlayingScreen(
                                                 .border(2.5.dp, NeonAqua, CircleShape),
                                         )
                                     }
+                                    if (showVideoFrame && playback.errorMessage != null) {
+                                        val ctx = LocalContext.current
+                                        val ytId = YouTubeMusicClient.extractVideoId(song.uri)
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(Color(0xE0000519))
+                                                .padding(16.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                Text(
+                                                    text = playback.errorMessage,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = Color.White,
+                                                    maxLines = 3,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = Color(0x5500C9C9),
+                                                        modifier = Modifier
+                                                            .clip(CircleShape)
+                                                            .clickable(onClick = onTogglePlay)
+                                                            .testTag("video_retry_button"),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.Refresh,
+                                                                contentDescription = null,
+                                                                tint = Color.White,
+                                                                modifier = Modifier.size(16.dp),
+                                                            )
+                                                            Text("Reintentar", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                                                        }
+                                                    }
+                                                    if (ytId != null) {
+                                                        Surface(
+                                                            shape = CircleShape,
+                                                            color = Color(0x33FFFFFF),
+                                                            modifier = Modifier
+                                                                .clip(CircleShape)
+                                                                .clickable {
+                                                                    runCatching {
+                                                                        ctx.startActivity(
+                                                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$ytId"))
+                                                                        )
+                                                                    }
+                                                                }
+                                                                .testTag("video_open_youtube_button"),
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                                    contentDescription = null,
+                                                                    tint = Color.White,
+                                                                    modifier = Modifier.size(16.dp),
+                                                                )
+                                                                Text("YouTube", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -464,6 +574,18 @@ fun NowPlayingScreen(
                                 onSeek = { targetMs -> onSeek((targetMs - song.lyricsOffsetMs).coerceAtLeast(0L)) },
                                 onFetchOnline = { onFetchLyrics(song) },
                                 onAdjustOffset = { delta -> onAdjustLyricsOffset(song, delta) },
+                                onShareLyrics = { selected ->
+                                    scope.launch {
+                                        shareLyricCard(context, song, selected, artworkPalette)
+                                            .onFailure { err ->
+                                                android.widget.Toast.makeText(
+                                                    context,
+                                                    err.message ?: "No se pudo crear la tarjeta",
+                                                    android.widget.Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
+                                    }
+                                },
                             )
                         }
 
@@ -474,6 +596,9 @@ fun NowPlayingScreen(
                                 onPlay = onPlayQueueItem,
                                 onMove = onMoveQueueItem,
                                 onRemove = onRemoveQueueItem,
+                                onFilterRemixes = onFilterRemixes,
+                                onFilterArtist = onFilterArtist,
+                                onOnlySimilar = { onStartRadio(song) },
                             )
                         }
                     }
@@ -568,24 +693,61 @@ fun NowPlayingScreen(
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = Color.White,
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = Color(0x66000A30),
-                    modifier = Modifier.animatedLiquidGlassBorder(
-                        shape = CircleShape,
-                        widthDp = 1.0.dp,
-                        durationSec = 5.0f,
-                        alphaScale = 0.95f,
-                    ),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = if (playback.sleepTimerMinutesRemaining > 0) {
-                            "$qualityPillText • ${playback.sleepTimerMinutesRemaining}m"
-                        } else qualityPillText,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        color = Color(0xFFEAFDFF),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0x66000A30),
+                        modifier = Modifier.animatedLiquidGlassBorder(
+                            shape = CircleShape,
+                            widthDp = 1.0.dp,
+                            durationSec = 5.0f,
+                            alphaScale = 0.95f,
+                        ),
+                    ) {
+                        Text(
+                            text = if (playback.sleepTimerMinutesRemaining > 0) {
+                                "$qualityPillText • ${playback.sleepTimerMinutesRemaining}m"
+                            } else qualityPillText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = Color(0xFFEAFDFF),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = if (songBookmarks.isNotEmpty()) AquaCyan.copy(alpha = 0.35f) else Color(0x66000A30),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { showBookmarksDialog = true }
+                            .animatedLiquidGlassBorder(
+                                shape = CircleShape,
+                                widthDp = 1.0.dp,
+                                durationSec = 5.2f,
+                                alphaScale = 0.95f,
+                            )
+                            .testTag("player_bookmarks_button"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.Bookmark,
+                                contentDescription = "Marcadores",
+                                tint = AquaCyanSoft,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = if (songBookmarks.isNotEmpty()) "${songBookmarks.size}" else "Marca",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                color = Color.White,
+                            )
+                        }
+                    }
                 }
                 Text(
                     text = formatDuration(playback.durationMs),
@@ -772,6 +934,29 @@ fun NowPlayingScreen(
                 currentOffsetMs = song.lyricsOffsetMs,
                 onSetOffsetMs = { ms -> onSetLyricsOffsetExact(song, ms) },
                 onDismiss = { showLyricsOffsetDialog = false },
+            )
+        }
+
+        if (showBookmarksDialog) {
+            SongBookmarksDialog(
+                song = song,
+                currentPositionMs = playback.positionMs,
+                bookmarks = songBookmarks,
+                onAddBookmark = { pos, label -> onAddBookmark(song, pos, label) },
+                onJumpToBookmark = onSeek,
+                onRemoveBookmark = onRemoveBookmark,
+                onDismiss = { showBookmarksDialog = false },
+            )
+        }
+
+        if (showDriveMode) {
+            DriveModeOverlay(
+                playback = playback,
+                onDismiss = { showDriveMode = false },
+                onTogglePlay = onTogglePlay,
+                onPrevious = onPrevious,
+                onNext = onNext,
+                onToggleLike = onToggleLike,
             )
         }
     }
@@ -1377,6 +1562,9 @@ private fun QueuePanel(
     onPlay: (SongEntity) -> Unit,
     onMove: (Int, Int) -> Unit,
     onRemove: (Int) -> Unit,
+    onFilterRemixes: () -> Unit = {},
+    onFilterArtist: () -> Unit = {},
+    onOnlySimilar: () -> Unit = {},
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -1395,8 +1583,49 @@ private fun QueuePanel(
                 text = "A continuación (${queue.size})",
                 style = MaterialTheme.typography.titleLarge,
                 color = Color.White,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = false,
+                    onClick = onFilterRemixes,
+                    label = { Text("Sin remixes / vivo", color = Color.White, style = MaterialTheme.typography.labelSmall) },
+                    colors = FilterChipDefaults.filterChipColors(containerColor = Color(0x4500C9C9)),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true, selected = false,
+                        borderColor = AquaCyanSoft.copy(alpha = 0.45f), selectedBorderColor = Color.White,
+                    ),
+                    modifier = Modifier.testTag("queue_filter_no_remixes"),
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = onFilterArtist,
+                    label = { Text("No repetir artista", color = Color.White, style = MaterialTheme.typography.labelSmall) },
+                    colors = FilterChipDefaults.filterChipColors(containerColor = Color(0x45B000D8)),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true, selected = false,
+                        borderColor = NovaVioletSoft.copy(alpha = 0.45f), selectedBorderColor = Color.White,
+                    ),
+                    modifier = Modifier.testTag("queue_filter_no_repeat_artist"),
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = onOnlySimilar,
+                    label = { Text("Solo similares", color = Color.White, style = MaterialTheme.typography.labelSmall) },
+                    colors = FilterChipDefaults.filterChipColors(containerColor = Color(0x38FFFFFF)),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true, selected = false,
+                        borderColor = FrostedBorder.copy(alpha = 0.55f), selectedBorderColor = Color.White,
+                    ),
+                    modifier = Modifier.testTag("queue_filter_only_similar"),
+                )
+            }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 itemsIndexed(queue, key = { idx, item -> "${idx}_${item.id}" }) { idx, item ->
                     val isCurrent = idx == currentIndex

@@ -15,6 +15,7 @@ import com.kalin.music.data.DownloadActionResult
 import com.kalin.music.data.db.ThemeMode
 import com.kalin.music.data.online.YouTubeChannelInfo
 import com.kalin.music.data.online.YouTubeMusicClient
+import com.kalin.music.data.prefs.SongBookmark
 import com.kalin.music.data.prefs.UserSettings
 import com.kalin.music.playback.AudioFxState
 import com.kalin.music.playback.PlaybackUiState
@@ -69,6 +70,8 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
 
     val userSettings: StateFlow<UserSettings> = repository.userSettings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserSettings())
+
+    val bookmarks: StateFlow<List<SongBookmark>> = repository.bookmarks
 
     val playbackState: StateFlow<PlaybackUiState> = playbackController.state
     val fxState: StateFlow<AudioFxState> = fxEngine.state
@@ -1001,6 +1004,93 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoplayQueue(enabled: Boolean) {
         playbackController.setAutoplayQueue(enabled)
         viewModelScope.launch { repository.setAutoplayQueue(enabled) }
+    }
+
+    fun setAutoPauseHeadset(enabled: Boolean) {
+        viewModelScope.launch { repository.setAutoPauseHeadset(enabled) }
+    }
+
+    fun addSongBookmark(song: SongEntity, positionMs: Long, label: String) {
+        viewModelScope.launch {
+            repository.ensureSongSaved(song)
+            repository.addBookmark(song.id, positionMs, label)
+            _snackbarMessage.emit("Marcador guardado en ${formatMsSimple(positionMs)}")
+        }
+    }
+
+    fun removeSongBookmark(bookmarkId: String) {
+        repository.removeBookmark(bookmarkId)
+        _snackbarMessage.tryEmit("Marcador eliminado")
+    }
+
+    fun filterOutRemixesAndLive() {
+        val pattern = Regex(
+            """\b(remix|live|en vivo|concierto|session|sesión|acústico|acoustic|mashup|slowed|reverb|sped up|nightcore|version|versión)\b""",
+            RegexOption.IGNORE_CASE,
+        )
+        val removed = playbackController.filterUpcomingQueue { song ->
+            !pattern.containsMatchIn(song.title)
+        }
+        _snackbarMessage.tryEmit(
+            if (removed > 0) "Se quitaron $removed remix / en vivo de la cola"
+            else "No había remixes ni versiones en vivo en la cola"
+        )
+    }
+
+    fun filterOutCurrentArtist() {
+        val seenArtists = mutableSetOf<String>()
+        playbackState.value.currentSong?.artist?.trim()?.lowercase()?.let {
+            if (it.isNotEmpty()) seenArtists.add(it)
+        }
+        val removed = playbackController.filterUpcomingQueue { song ->
+            val key = song.artist.trim().lowercase()
+            if (key.isEmpty()) true else seenArtists.add(key)
+        }
+        _snackbarMessage.tryEmit(
+            if (removed > 0) "Se quitaron $removed pistas con artista repetido"
+            else "Todos los artistas en cola ya son distintos"
+        )
+    }
+
+    fun exportFullBackup(onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { repository.exportBackupJson() }
+                .onSuccess(onReady)
+                .onFailure { err ->
+                    _snackbarMessage.emit(err.message ?: "No se pudo crear el respaldo")
+                }
+        }
+    }
+
+    fun importFullBackup(rawJson: String) {
+        viewModelScope.launch {
+            val res = repository.importBackupJson(rawJson)
+            res.onSuccess { summary ->
+                val saved = repository.userSettings.first()
+                fxEngine.updateState(
+                    enabled = saved.eqEnabled,
+                    presetId = saved.activePresetId,
+                    bandLevelsMb = saved.bandLevels,
+                    bassBoostStrength = saved.bassBoost,
+                    loudnessGainMb = saved.loudnessGainMb,
+                    reverbPreset = saved.reverbPreset,
+                )
+                playbackController.setSkipSilence(saved.skipSilence)
+                playbackController.setCrossfadeSeconds(saved.crossfadeSeconds)
+                playbackController.setAutoplayQueue(saved.autoplayQueue)
+                playbackController.setPlaybackSpeed(saved.defaultSpeed)
+                _snackbarMessage.emit(
+                    "Respaldo restaurado: ${summary.songsRestored} pistas, ${summary.playlistsRestored} playlists y ${summary.bookmarksRestored} marcadores"
+                )
+            }.onFailure { err ->
+                _snackbarMessage.emit("Respaldo inválido: ${err.message ?: "formato no compatible"}")
+            }
+        }
+    }
+
+    private fun formatMsSimple(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        return "%d:%02d".format(totalSec / 60L, totalSec % 60L)
     }
 
     fun setKeepScreenOn(enabled: Boolean) {
