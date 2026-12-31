@@ -61,7 +61,7 @@ jobs:
           rm -rf app/src/debug app/src/foss app/src/gms app/src/fdroid app/src/release
           rm -rf app/src/main/java app/src/main/cpp app/src/main/aidl app/src/main/kotlin/com/mochyy
           find app/src/main/kotlin -mindepth 2 -maxdepth 2 -type d ! -name 'kalin' -exec rm -rf {} + 2>/dev/null || true
-          find app/src/main/res -mindepth 1 -maxdepth 1 -type d \( -name 'values-*' -o -name 'drawable-*' -o -name 'raw*' -o -name 'anim*' -o -name 'color*' -o -name 'menu*' \) -exec rm -rf {} + 2>/dev/null || true
+          find app/src/main/res -mindepth 1 -maxdepth 1 -type d \( -name 'values-*' -o -name 'drawable-*' -o -name 'layout-*' -o -name 'xml-*' -o -name 'raw*' -o -name 'anim*' -o -name 'color*' -o -name 'menu*' \) -exec rm -rf {} + 2>/dev/null || true
           find app/src/main/res/layout -mindepth 1 -maxdepth 1 ! -name 'widget_kalin_glass.xml' -exec rm -rf {} + 2>/dev/null || true
           find app/src/main/res/xml -mindepth 1 -maxdepth 1 ! -name 'file_paths.xml' ! -name 'kalin_glass_widget_info.xml' -exec rm -rf {} + 2>/dev/null || true
           find app/src/main/res/values -mindepth 1 -maxdepth 1 ! -name 'colors.xml' ! -name 'strings.xml' ! -name 'themes.xml' -exec rm -rf {} + 2>/dev/null || true
