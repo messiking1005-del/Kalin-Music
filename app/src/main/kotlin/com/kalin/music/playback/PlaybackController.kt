@@ -13,7 +13,10 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.kalin.music.data.db.RepeatModeState
 import com.kalin.music.data.db.SongEntity
 import com.kalin.music.data.online.YouTubeMusicClient
@@ -67,7 +70,32 @@ class PlaybackController(
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private val player: ExoPlayer = ExoPlayer.Builder(appContext)
+    private val trackSelector: DefaultTrackSelector = DefaultTrackSelector(appContext).apply {
+        parameters = buildUponParameters()
+            // Reproducción estrictamente solo audio: desactiva decodificación de video
+            // y prioriza siempre el bitrate de audio más alto disponible.
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+            .setForceHighestSupportedBitrate(true)
+            .setAllowMultipleAdaptiveSelections(true)
+            .build()
+    }
+
+    private val loadControl: DefaultLoadControl = DefaultLoadControl.Builder()
+        .setBufferDurationsMs(
+            /* minBufferMs = */ 30_000,
+            /* maxBufferMs = */ 120_000,
+            /* bufferForPlaybackMs = */ 1_500,
+            /* bufferForPlaybackAfterRebufferMs = */ 3_000,
+        )
+        .setPrioritizeTimeOverSizeThresholds(true)
+        .build()
+
+    private val renderersFactory: DefaultRenderersFactory = DefaultRenderersFactory(appContext)
+        .setEnableAudioTrackPlaybackParams(true)
+
+    private val player: ExoPlayer = ExoPlayer.Builder(appContext, renderersFactory)
+        .setTrackSelector(trackSelector)
+        .setLoadControl(loadControl)
         .setAudioAttributes(
             AudioAttributes.Builder()
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -383,7 +411,11 @@ class PlaybackController(
             KalinPlaybackService.ensureStarted(appContext)
             player.setMediaItem(song.toMediaItem())
             player.prepare()
+            volumeFadeJob?.cancel()
+            isVolumeFading = false
+            player.volume = 0f
             player.playWhenReady = true
+            fadeInExoPlayer(durationMs = 360L)
             onSongStarted(song)
             return
         }
@@ -534,7 +566,7 @@ class PlaybackController(
         _state.update { it.copy(queue = it.queue + song) }
     }
 
-    /** Reemplaza la canción en la posición actual (p. ej. al cambiar a video oficial o revertir al original). */
+    /** Reemplaza la canción en la posición actual (p. ej. al revertir a la versión original). */
     fun replaceCurrentSongVersion(targetSong: SongEntity) {
         val st = _state.value
         if (st.queue.isEmpty() || st.currentIndex !in st.queue.indices) {

@@ -87,6 +87,7 @@ object AudiusClient {
                     connectTimeout = 7000
                     readTimeout = 9000
                     setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Connection", "keep-alive")
                     setRequestProperty("User-Agent", "$APP_NAME/1.1")
                 }
                 try {
@@ -98,7 +99,7 @@ object AudiusClient {
                     parsed.data
                         .filter { it.id.isNotBlank() && it.isStreamable && it.duration > 0 }
                         .map { track ->
-                            val art = track.artwork?.medium ?: track.artwork?.large ?: track.artwork?.small
+                            val art = track.artwork?.large ?: track.artwork?.medium ?: track.artwork?.small
                             val accent = bluePalette[kotlin.math.abs(track.id.hashCode()) % bluePalette.size]
                             SongEntity(
                                 id = "audius_${track.id}",

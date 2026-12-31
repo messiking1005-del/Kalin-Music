@@ -174,7 +174,9 @@ fun CreatorChannelSection(
                         )
                         val statsLine = buildList {
                             channel.subscriberText?.takeIf { it.isNotBlank() }?.let { add(it) }
-                            channel.videoCountText?.takeIf { it.isNotBlank() }?.let { add(it) }
+                            channel.videoCountText?.takeIf { it.isNotBlank() }?.let { raw ->
+                                add(raw.replace(Regex("""v[ií]deos""", RegexOption.IGNORE_CASE), "pistas"))
+                            }
                         }.joinToString(" • ").ifBlank {
                             if (channel.videos.isNotEmpty()) "${channel.videos.size} canciones listas para reproducir"
                             else "Canal oficial en YouTube"
@@ -324,7 +326,7 @@ fun CreatorChannelSection(
                                 .width(196.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .clickable { onPlaySong(song, channel.videos) }
-                                .testTag("creator_video_${song.id}"),
+                                .testTag("creator_track_${song.id}"),
                         ) {
                             Box(
                                 modifier = Modifier

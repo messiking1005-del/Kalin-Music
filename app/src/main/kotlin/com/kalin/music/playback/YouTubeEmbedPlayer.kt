@@ -54,7 +54,7 @@ class YouTubeEmbedPlayer(
             2 -> "Error al iniciar la reproducción: identificador de canción no válido (código 2)."
             5 -> "Error al iniciar la reproducción: el reproductor HTML5 de YouTube no pudo iniciar el audio (código 5)."
             100 -> "Canción no disponible: fue eliminada, ocultada o marcada como privada en YouTube (código 100)."
-            101, 150 -> "Restricción de YouTube: el propietario del video no permite reproducir esta canción en reproductores integrados (código $code)."
+            101, 150 -> "Restricción de YouTube: el propietario de la canción no permite reproducirla en reproductores integrados (código $code)."
             153 -> "Restricción de YouTube: error de verificación de origen/referencia del reproductor (código 153)."
             else -> "Error al iniciar la reproducción: YouTube devolvió un error inesperado (código $code)."
         }
@@ -602,6 +602,7 @@ class YouTubeEmbedPlayer(
                     controls: 0,
                     disablekb: 1,
                     fs: 0,
+                    iv_load_policy: 3,
                     modestbranding: 1,
                     playsinline: 1,
                     rel: 0,
@@ -653,7 +654,10 @@ class YouTubeEmbedPlayer(
                   }
                   stopProgress();
                   try {
-                    player.loadVideoById({ videoId: videoId, startSeconds: 0 });
+                    player.loadVideoById({ videoId: videoId, startSeconds: 0, suggestedQuality: 'hd720' });
+                    if (typeof player.setPlaybackQuality === 'function') {
+                      player.setPlaybackQuality('hd720');
+                    }
                     if (speed && typeof player.setPlaybackRate === 'function') {
                       player.setPlaybackRate(speed);
                     }

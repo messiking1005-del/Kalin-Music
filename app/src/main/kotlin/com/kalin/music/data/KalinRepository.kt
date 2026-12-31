@@ -20,14 +20,25 @@ import com.kalin.music.data.prefs.SongBookmarksStore
 import com.kalin.music.data.prefs.UserSettings
 import com.kalin.music.data.scanner.LocalMusicScanner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 sealed class DownloadActionResult {
     data class DownloadedAudio(val fileSizeKb: Long) : DownloadActionResult()
@@ -286,6 +297,23 @@ class KalinRepository(private val context: Context) {
     suspend fun fetchCreatorChannel(): Result<com.kalin.music.data.online.YouTubeChannelInfo> =
         com.kalin.music.data.online.YouTubeChannelClient.fetchChannel()
 
+    suspend fun fetchArtistDiscography(artistName: String): Result<com.kalin.music.data.online.ArtistDiscography> {
+        val local = runCatching { allSongs.first() }.getOrDefault(emptyList())
+        return com.kalin.music.data.online.MusicCatalogClient.fetchArtistDiscography(artistName, local)
+    }
+
+    suspend fun fetchAlbumForSong(song: SongEntity): Result<com.kalin.music.data.online.AlbumDetail> {
+        val local = runCatching { allSongs.first() }.getOrDefault(emptyList())
+        return com.kalin.music.data.online.MusicCatalogClient.fetchAlbumForSong(song, local)
+    }
+
+    suspend fun fetchAlbumBySummary(
+        summary: com.kalin.music.data.online.CatalogAlbumSummary,
+    ): Result<com.kalin.music.data.online.AlbumDetail> {
+        val local = runCatching { allSongs.first() }.getOrDefault(emptyList())
+        return com.kalin.music.data.online.MusicCatalogClient.fetchAlbumBySummary(summary, local)
+    }
+
     suspend fun importPlaylistFromUrl(
         rawUrl: String,
         onProgress: (String) -> Unit,
@@ -350,99 +378,225 @@ class KalinRepository(private val context: Context) {
         return File(downloadsDir, "$safe.mp3")
     }
 
-    suspend fun downloadTrackOrSaveOffline(song: SongEntity): Result<DownloadActionResult> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                ensureSongSaved(song)
-                val ytId = com.kalin.music.data.online.YouTubeMusicClient.extractVideoId(song.uri)
-                if (ytId != null) {
-                    // YouTube no permite descargas directas de audio fuera de su app;
-                    // guardamos metadatos + letra sincronizada localmente y avisamos con honestidad.
-                    if (dao.getLyrics(song.id) == null) {
-                        runCatching { fetchOnlineLyrics(song) }
-                    }
-                    val saved = metaPrefs.getStringSet("offline_saved_ids", emptySet())?.toMutableSet()
-                        ?: mutableSetOf()
-                    saved.add(song.id)
-                    metaPrefs.edit().putStringSet("offline_saved_ids", saved).apply()
-                    return@runCatching DownloadActionResult.SavedMetadataOnly(
-                        "YouTube no permite descargar el audio fuera de su app. Se guardó la ficha y la letra en tu biblioteca."
-                    )
+    suspend fun downloadTrackOrSaveOffline(
+        song: SongEntity,
+        onBytesDownloaded: ((bytesDelta: Long) -> Unit)? = null,
+    ): Result<DownloadActionResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            ensureSongSaved(song)
+            val ytId = com.kalin.music.data.online.YouTubeMusicClient.extractVideoId(song.uri)
+            if (ytId != null) {
+                // YouTube no permite descargas directas de audio fuera de su app;
+                // guardamos metadatos + letra sincronizada localmente y avisamos con honestidad.
+                if (dao.getLyrics(song.id) == null) {
+                    runCatching { fetchOnlineLyrics(song) }
                 }
+                val saved = metaPrefs.getStringSet("offline_saved_ids", emptySet())?.toMutableSet()
+                    ?: mutableSetOf()
+                saved.add(song.id)
+                metaPrefs.edit().putStringSet("offline_saved_ids", saved).apply()
+                return@runCatching DownloadActionResult.SavedMetadataOnly(
+                    "YouTube no permite descargar el audio fuera de su app. Se guardó la ficha y la letra en tu biblioteca."
+                )
+            }
 
-                if (song.isBuiltInSample || song.uri.startsWith("content://") || song.uri.startsWith("file://")) {
-                    return@runCatching DownloadActionResult.AlreadyDownloaded(song.uri)
-                }
+            if (song.isBuiltInSample || song.uri.startsWith("content://") || song.uri.startsWith("file://")) {
+                return@runCatching DownloadActionResult.AlreadyDownloaded(song.uri)
+            }
 
-                if (!song.uri.startsWith("http://") && !song.uri.startsWith("https://")) {
-                    return@runCatching DownloadActionResult.SavedMetadataOnly(
-                        "Esta fuente no admite descarga directa."
-                    )
-                }
+            if (!song.uri.startsWith("http://") && !song.uri.startsWith("https://")) {
+                return@runCatching DownloadActionResult.SavedMetadataOnly(
+                    "Esta fuente no admite descarga directa."
+                )
+            }
 
-                val target = downloadFileFor(song.id)
-                if (target.exists() && target.length() > 1024L) {
-                    return@runCatching DownloadActionResult.AlreadyDownloaded(target.absolutePath)
-                }
+            val target = downloadFileFor(song.id)
+            if (target.exists() && target.length() > 1024L) {
+                return@runCatching DownloadActionResult.AlreadyDownloaded(target.absolutePath)
+            }
 
-                val conn = (URL(song.uri).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 12000
-                    readTimeout = 30000
-                    instanceFollowRedirects = true
-                }
+            val partFile = File(downloadsDir, "${target.nameWithoutExtension}.part")
+            downloadWithResumeAndRetry(
+                initialUrl = song.uri,
+                partFile = partFile,
+                targetFile = target,
+                onBytesDownloaded = onBytesDownloaded,
+            )
+            dao.upsertSong(song.copy(uri = target.toURI().toString()))
+            DownloadActionResult.DownloadedAudio(target.length() / 1024L)
+        }
+    }
+
+    private suspend fun downloadWithResumeAndRetry(
+        initialUrl: String,
+        partFile: File,
+        targetFile: File,
+        maxAttempts: Int = 3,
+        onBytesDownloaded: ((bytesDelta: Long) -> Unit)? = null,
+    ) {
+        var lastError: Throwable? = null
+        val bufferSize = 64 * 1024
+        val buffer = ByteArray(bufferSize)
+
+        for (attempt in 1..maxAttempts) {
+            try {
+                val existingBytes = if (partFile.exists()) partFile.length() else 0L
+                val conn = openDownloadConnection(initialUrl, resumeFromBytes = existingBytes)
                 try {
                     val code = conn.responseCode
-                    if (code !in 200..299) error("No se pudo descargar (HTTP $code)")
-                    conn.inputStream.use { input ->
-                        target.outputStream().use { output -> input.copyTo(output) }
+                    val isResume = code == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L
+                    if (code !in 200..299 && code != HttpURLConnection.HTTP_PARTIAL) {
+                        if (code == 416 && existingBytes > 1024L) {
+                            // El archivo parcial ya estaba completo
+                            if (!partFile.renameTo(targetFile)) {
+                                partFile.copyTo(targetFile, overwrite = true)
+                                partFile.delete()
+                            }
+                            return
+                        }
+                        error("No se pudo descargar (HTTP $code)")
                     }
+                    val expectedTotal = conn.contentLengthLong.let { len ->
+                        when {
+                            len <= 0L -> -1L
+                            isResume -> existingBytes + len
+                            else -> len
+                        }
+                    }
+
+                    var written = if (isResume) existingBytes else 0L
+                    BufferedInputStream(conn.inputStream, bufferSize).use { input ->
+                        BufferedOutputStream(FileOutputStream(partFile, isResume), bufferSize).use { output ->
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                written += read
+                                onBytesDownloaded?.invoke(read.toLong())
+                            }
+                            output.flush()
+                        }
+                    }
+
+                    if (expectedTotal > 0L && written < expectedTotal) {
+                        error("Descarga incompleta ($written / $expectedTotal bytes)")
+                    }
+                    if (written <= 1024L) {
+                        partFile.delete()
+                        error("Archivo de audio demasiado pequeño o inválido")
+                    }
+                    if (targetFile.exists()) targetFile.delete()
+                    if (!partFile.renameTo(targetFile)) {
+                        partFile.copyTo(targetFile, overwrite = true)
+                        partFile.delete()
+                    }
+                    return
                 } finally {
                     conn.disconnect()
                 }
-                dao.upsertSong(song.copy(uri = target.toURI().toString()))
-                DownloadActionResult.DownloadedAudio(target.length() / 1024L)
+            } catch (err: Throwable) {
+                lastError = err
+                if (attempt < maxAttempts) {
+                    delay(if (attempt == 1) 600L else 1400L)
+                }
             }
         }
+        throw lastError ?: IllegalStateException("No se pudo completar la descarga de audio.")
+    }
+
+    private fun openDownloadConnection(
+        initialUrl: String,
+        resumeFromBytes: Long,
+        maxRedirects: Int = 5,
+    ): HttpURLConnection {
+        var currentUrl = initialUrl
+        repeat(maxRedirects + 1) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "KalinMusic503/1.1")
+                setRequestProperty("Accept", "audio/*,*/*;q=0.8")
+                setRequestProperty("Accept-Encoding", "identity")
+                setRequestProperty("Connection", "keep-alive")
+                if (resumeFromBytes > 0L) {
+                    setRequestProperty("Range", "bytes=$resumeFromBytes-")
+                }
+            }
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) error("Redirección sin destino (HTTP $code)")
+                currentUrl = URL(URL(currentUrl), location).toString()
+            } else {
+                return conn
+            }
+        }
+        error("Demasiadas redirecciones al descargar el audio.")
+    }
 
     suspend fun downloadPlaylistOffline(
         songs: List<SongEntity>,
         onProgress: (done: Int, total: Int, currentTitle: String) -> Unit,
-    ): PlaylistDownloadSummary = withContext(Dispatchers.IO) {
-        val uniqueSongs = songs.distinctBy { it.id }
-        val total = uniqueSongs.size
-        var downloadedFiles = 0
-        var metadataAndLyricsSaved = 0
-        var alreadyAvailable = 0
-        var failed = 0
-        val alreadyOffline = getDownloadedSongIds()
+    ): PlaylistDownloadSummary = coroutineScope {
+        withContext(Dispatchers.IO) {
+            val uniqueSongs = songs.distinctBy { it.id }
+            val total = uniqueSongs.size
+            val downloadedFiles = AtomicInteger(0)
+            val metadataAndLyricsSaved = AtomicInteger(0)
+            val alreadyAvailable = AtomicInteger(0)
+            val failed = AtomicInteger(0)
+            val completed = AtomicInteger(0)
+            val totalBytes = AtomicLong(0L)
+            val startedAtMs = System.currentTimeMillis()
+            val alreadyOffline = getDownloadedSongIds()
+            // Límite de 2 descargas simultáneas para velocidad estable sin saturar la red ni disparar HTTP 429
+            val gate = Semaphore(2)
 
-        uniqueSongs.forEachIndexed { idx, song ->
-            onProgress(idx, total, song.title)
-            val ytId = com.kalin.music.data.online.YouTubeMusicClient.extractVideoId(song.uri)
-            if (song.id in alreadyOffline && ytId != null) {
-                alreadyAvailable++
-                return@forEachIndexed
-            }
-            val result = downloadTrackOrSaveOffline(song)
-            result.onSuccess { outcome ->
-                when (outcome) {
-                    is DownloadActionResult.DownloadedAudio -> downloadedFiles++
-                    is DownloadActionResult.AlreadyDownloaded -> alreadyAvailable++
-                    is DownloadActionResult.SavedMetadataOnly -> metadataAndLyricsSaved++
+            uniqueSongs.map { song ->
+                async {
+                    gate.withPermit {
+                        val ytId = com.kalin.music.data.online.YouTubeMusicClient.extractVideoId(song.uri)
+                        if (song.id in alreadyOffline && ytId != null) {
+                            alreadyAvailable.incrementAndGet()
+                        } else {
+                            val result = downloadTrackOrSaveOffline(song) { delta ->
+                                totalBytes.addAndGet(delta)
+                            }
+                            result.onSuccess { outcome ->
+                                when (outcome) {
+                                    is DownloadActionResult.DownloadedAudio -> downloadedFiles.incrementAndGet()
+                                    is DownloadActionResult.AlreadyDownloaded -> alreadyAvailable.incrementAndGet()
+                                    is DownloadActionResult.SavedMetadataOnly -> metadataAndLyricsSaved.incrementAndGet()
+                                }
+                            }.onFailure {
+                                failed.incrementAndGet()
+                            }
+                        }
+                        val doneNow = completed.incrementAndGet()
+                        val elapsedSec = ((System.currentTimeMillis() - startedAtMs) / 1000.0).coerceAtLeast(0.5)
+                        val bytesNow = totalBytes.get()
+                        val speedSuffix = if (bytesNow > 0L) {
+                            val kbps = (bytesNow / 1024.0) / elapsedSec
+                            if (kbps >= 1024.0) " • %.1f MB/s".format(kbps / 1024.0)
+                            else " • %.0f KB/s".format(kbps)
+                        } else ""
+                        onProgress(doneNow, total, "${song.title}$speedSuffix")
+                    }
                 }
-            }.onFailure {
-                failed++
-            }
+            }.awaitAll()
+
+            onProgress(total, total, "")
+            PlaylistDownloadSummary(
+                total = total,
+                downloadedFiles = downloadedFiles.get(),
+                metadataAndLyricsSaved = metadataAndLyricsSaved.get(),
+                alreadyAvailable = alreadyAvailable.get(),
+                failed = failed.get(),
+            )
         }
-        onProgress(total, total, "")
-        PlaylistDownloadSummary(
-            total = total,
-            downloadedFiles = downloadedFiles,
-            metadataAndLyricsSaved = metadataAndLyricsSaved,
-            alreadyAvailable = alreadyAvailable,
-            failed = failed,
-        )
     }
 
     suspend fun removeSongFromCache(song: SongEntity): Int = withContext(Dispatchers.IO) {

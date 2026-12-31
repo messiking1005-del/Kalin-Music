@@ -94,6 +94,9 @@ import kotlin.math.roundToInt
 import com.kalin.music.ui.components.TopTab
 import com.kalin.music.ui.components.animatedLiquidGlassBorder
 import com.kalin.music.ui.components.rememberAmbientClockState
+import com.kalin.music.data.online.CatalogAlbumSummary
+import com.kalin.music.ui.screens.AlbumDetailScreen
+import com.kalin.music.ui.screens.ArtistDiscographyScreen
 import com.kalin.music.ui.screens.EqualizerScreen
 import com.kalin.music.ui.screens.HomeScreen
 import com.kalin.music.ui.screens.LibraryScreen
@@ -162,15 +165,67 @@ private fun KalinRoot(viewModel: KalinViewModel) {
     val playlistDownloadProgress by viewModel.playlistDownloadProgress.collectAsStateWithLifecycle()
     val playlistDownloadStatus by viewModel.playlistDownloadStatus.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val artistDiscography by viewModel.artistDiscography.collectAsStateWithLifecycle()
+    val isLoadingArtist by viewModel.isLoadingArtist.collectAsStateWithLifecycle()
+    val artistError by viewModel.artistError.collectAsStateWithLifecycle()
+    val albumDetail by viewModel.albumDetail.collectAsStateWithLifecycle()
+    val isLoadingAlbum by viewModel.isLoadingAlbum.collectAsStateWithLifecycle()
+    val albumError by viewModel.albumError.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(TopTab.HOME) }
     var showPlayerSheet by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
     var activePlaylistId by remember { mutableStateOf<String?>(null) }
+    var activeArtistName by remember { mutableStateOf<String?>(null) }
+    var activeAlbumKey by remember { mutableStateOf<String?>(null) }
+    var activeAlbumFallbackTitle by remember { mutableStateOf("") }
+    var activeAlbumFallbackArtist by remember { mutableStateOf("") }
+    var activeAlbumSong by remember { mutableStateOf<SongEntity?>(null) }
+    var activeAlbumSummary by remember { mutableStateOf<CatalogAlbumSummary?>(null) }
+    var albumReturnArtist by remember { mutableStateOf<String?>(null) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var showImportPlaylist by remember { mutableStateOf(false) }
     var pendingPlaylistSong by remember { mutableStateOf<SongEntity?>(null) }
     var showSleepTimer by remember { mutableStateOf(false) }
+
+    val openArtistScreen: (String) -> Unit = { artist ->
+        val clean = artist.trim()
+        if (clean.isNotEmpty()) {
+            showPlayerSheet = false
+            showEqualizer = false
+            activePlaylistId = null
+            activeAlbumKey = null
+            albumReturnArtist = null
+            activeArtistName = clean
+            viewModel.loadArtistDiscography(clean)
+        }
+    }
+    val openAlbumForSongScreen: (SongEntity) -> Unit = { song ->
+        showPlayerSheet = false
+        showEqualizer = false
+        activePlaylistId = null
+        albumReturnArtist = null
+        activeArtistName = null
+        activeAlbumSummary = null
+        activeAlbumSong = song
+        activeAlbumFallbackTitle = song.album.ifBlank { song.title }
+        activeAlbumFallbackArtist = song.artist
+        activeAlbumKey = "song_${song.id}"
+        viewModel.loadAlbumForSong(song)
+    }
+    val openAlbumSummaryScreen: (CatalogAlbumSummary, String?) -> Unit = { summary, returnArtist ->
+        showPlayerSheet = false
+        showEqualizer = false
+        activePlaylistId = null
+        albumReturnArtist = returnArtist
+        activeArtistName = null
+        activeAlbumSong = null
+        activeAlbumSummary = summary
+        activeAlbumFallbackTitle = summary.title
+        activeAlbumFallbackArtist = summary.artist
+        activeAlbumKey = "sum_${summary.browseId}"
+        viewModel.loadAlbumBySummary(summary)
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -356,13 +411,26 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         val screenKey = when {
                             showEqualizer -> "eq"
+                            activeAlbumKey != null -> "alb_${activeAlbumKey}"
+                            activeArtistName != null -> "art_${activeArtistName}"
                             activePlaylistId != null -> "pl_${activePlaylistId}"
                             else -> "tab_${currentTab.ordinal}"
                         }
-                        if (showEqualizer || activePlaylistId != null) {
+                        if (showEqualizer || activeAlbumKey != null || activeArtistName != null || activePlaylistId != null) {
                             BackHandler {
-                                showEqualizer = false
-                                activePlaylistId = null
+                                when {
+                                    showEqualizer -> showEqualizer = false
+                                    activeAlbumKey != null -> {
+                                        val ret = albumReturnArtist
+                                        activeAlbumKey = null
+                                        albumReturnArtist = null
+                                        if (!ret.isNullOrBlank()) {
+                                            activeArtistName = ret
+                                        }
+                                    }
+                                    activeArtistName != null -> activeArtistName = null
+                                    else -> activePlaylistId = null
+                                }
                             }
                         } else if (currentTab != TopTab.HOME) {
                             BackHandler { currentTab = TopTab.HOME }
@@ -401,6 +469,60 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                         onPitchChange = viewModel.playbackController::setPlaybackPitch,
                                         onSavePreset = viewModel::saveCustomEqPreset,
                                         onDeletePreset = viewModel::deleteCustomEqPreset,
+                                        contentBottomPadding = bottomPadding,
+                                    )
+                                }
+
+                                key.startsWith("alb_") -> {
+                                    AlbumDetailScreen(
+                                        fallbackTitle = activeAlbumFallbackTitle,
+                                        fallbackArtist = activeAlbumFallbackArtist,
+                                        albumDetail = albumDetail,
+                                        isLoading = isLoadingAlbum,
+                                        error = albumError,
+                                        playback = playback,
+                                        showAudioBadges = settings.showAudioBadges,
+                                        onBack = {
+                                            val ret = albumReturnArtist
+                                            activeAlbumKey = null
+                                            albumReturnArtist = null
+                                            if (!ret.isNullOrBlank()) activeArtistName = ret
+                                        },
+                                        onRetry = {
+                                            val sum = activeAlbumSummary
+                                            val sng = activeAlbumSong
+                                            when {
+                                                sum != null -> viewModel.loadAlbumBySummary(sum)
+                                                sng != null -> viewModel.loadAlbumForSong(sng)
+                                            }
+                                        },
+                                        onOpenArtist = openArtistScreen,
+                                        onPlaySong = viewModel::playSong,
+                                        onPlayAll = viewModel::playAll,
+                                        onToggleLike = viewModel::toggleLike,
+                                        onPlayNext = viewModel::playNextInQueue,
+                                        onAddToPlaylist = { pendingPlaylistSong = it },
+                                        contentBottomPadding = bottomPadding,
+                                    )
+                                }
+
+                                key.startsWith("art_") -> {
+                                    val artist = activeArtistName.orEmpty()
+                                    ArtistDiscographyScreen(
+                                        artistName = artist,
+                                        discography = artistDiscography,
+                                        isLoading = isLoadingArtist,
+                                        error = artistError,
+                                        playback = playback,
+                                        showAudioBadges = settings.showAudioBadges,
+                                        onBack = { activeArtistName = null },
+                                        onRetry = { viewModel.loadArtistDiscography(artist) },
+                                        onPlaySong = viewModel::playSong,
+                                        onPlayAll = viewModel::playAll,
+                                        onOpenAlbum = { summary -> openAlbumSummaryScreen(summary, artist) },
+                                        onToggleLike = viewModel::toggleLike,
+                                        onPlayNext = viewModel::playNextInQueue,
+                                        onAddToPlaylist = { pendingPlaylistSong = it },
                                         contentBottomPadding = bottomPadding,
                                     )
                                 }
@@ -617,6 +739,9 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                     onSelectTab = { tab ->
                                         showEqualizer = false
                                         activePlaylistId = null
+                                        activeArtistName = null
+                                        activeAlbumKey = null
+                                        albumReturnArtist = null
                                         currentTab = tab
                                     },
                                 )
@@ -673,18 +798,8 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                 onAddToQueue = viewModel::addToEndOfQueue,
                                 onDownloadSong = viewModel::downloadSong,
                                 onRemoveFromCache = viewModel::removeFromCache,
-                                onOpenAlbum = { album ->
-                                    showPlayerSheet = false
-                                    viewModel.setSearchOnlineMode(true)
-                                    viewModel.searchOnline(album)
-                                    currentTab = TopTab.SEARCH
-                                },
-                                onOpenArtist = { artist ->
-                                    showPlayerSheet = false
-                                    viewModel.setSearchOnlineMode(true)
-                                    viewModel.searchOnline(artist)
-                                    currentTab = TopTab.SEARCH
-                                },
+                                onOpenAlbum = openAlbumForSongScreen,
+                                onOpenArtist = openArtistScreen,
                                 onOpenEqualizer = {
                                     showPlayerSheet = false
                                     showEqualizer = true

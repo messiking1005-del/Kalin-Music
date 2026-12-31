@@ -186,7 +186,7 @@ fun NowPlayingScreen(
     onAddToQueue: (SongEntity) -> Unit,
     onDownloadSong: (SongEntity) -> Unit,
     onRemoveFromCache: (SongEntity) -> Unit,
-    onOpenAlbum: (String) -> Unit,
+    onOpenAlbum: (SongEntity) -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenEqualizer: () -> Unit,
     onOpenSleepTimer: () -> Unit,
@@ -512,19 +512,25 @@ fun NowPlayingScreen(
                         maxLines = 1,
                     )
                     Spacer(Modifier.height(2.dp))
-                    GlowingOutlinedText(
-                        text = song.artist,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 18.sp,
-                            lineHeight = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        fillColor = Color.White,
-                        glowColor = MidnightLyricsBase,
-                        strokeWidthDp = 1.4.dp,
-                        glowRadius = 5f,
-                        maxLines = 1,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onOpenArtist(song.artist) },
+                    ) {
+                        GlowingOutlinedText(
+                            text = song.artist,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 18.sp,
+                                lineHeight = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            fillColor = Color.White,
+                            glowColor = MidnightLyricsBase,
+                            strokeWidthDp = 1.4.dp,
+                            glowRadius = 5f,
+                            maxLines = 1,
+                        )
+                    }
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = "${song.album} • ${song.genre}",
@@ -532,6 +538,9 @@ fun NowPlayingScreen(
                         color = SteelSilver,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onOpenAlbum(song) },
                     )
                 }
 
@@ -776,7 +785,7 @@ fun NowPlayingScreen(
                 onAddToQueue = { onAddToQueue(song) },
                 onDownload = { onDownloadSong(song) },
                 onRemoveFromCache = { onRemoveFromCache(song) },
-                onOpenAlbum = { onOpenAlbum(song.album) },
+                onOpenAlbum = { onOpenAlbum(song) },
                 onOpenArtist = { onOpenArtist(song.artist) },
                 onShowSongInfo = { showSongInfo = true },
                 onOpenSleepTimer = onOpenSleepTimer,

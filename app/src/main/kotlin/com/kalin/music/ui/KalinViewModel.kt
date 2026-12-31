@@ -13,6 +13,9 @@ import com.kalin.music.data.db.SongEntity
 import com.kalin.music.data.db.SortOption
 import com.kalin.music.data.DownloadActionResult
 import com.kalin.music.data.db.ThemeMode
+import com.kalin.music.data.online.AlbumDetail
+import com.kalin.music.data.online.ArtistDiscography
+import com.kalin.music.data.online.CatalogAlbumSummary
 import com.kalin.music.data.online.YouTubeChannelInfo
 import com.kalin.music.data.online.YouTubeMusicClient
 import com.kalin.music.data.prefs.SongBookmark
@@ -111,6 +114,27 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _creatorChannelError = MutableStateFlow<String?>(null)
     val creatorChannelError: StateFlow<String?> = _creatorChannelError.asStateFlow()
+
+    private val _artistDiscography = MutableStateFlow<ArtistDiscography?>(null)
+    val artistDiscography: StateFlow<ArtistDiscography?> = _artistDiscography.asStateFlow()
+
+    private val _isLoadingArtist = MutableStateFlow(false)
+    val isLoadingArtist: StateFlow<Boolean> = _isLoadingArtist.asStateFlow()
+
+    private val _artistError = MutableStateFlow<String?>(null)
+    val artistError: StateFlow<String?> = _artistError.asStateFlow()
+
+    private val _albumDetail = MutableStateFlow<AlbumDetail?>(null)
+    val albumDetail: StateFlow<AlbumDetail?> = _albumDetail.asStateFlow()
+
+    private val _isLoadingAlbum = MutableStateFlow(false)
+    val isLoadingAlbum: StateFlow<Boolean> = _isLoadingAlbum.asStateFlow()
+
+    private val _albumError = MutableStateFlow<String?>(null)
+    val albumError: StateFlow<String?> = _albumError.asStateFlow()
+
+    private var artistJob: Job? = null
+    private var albumJob: Job? = null
 
     private val _libraryFilter = MutableStateFlow(LibraryFilter.SONGS)
     val libraryFilter: StateFlow<LibraryFilter> = _libraryFilter.asStateFlow()
@@ -256,10 +280,66 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
                 val syncedVideos = info.videos.map { savedMap[it.id] ?: it }
                 _creatorChannel.value = info.copy(videos = syncedVideos)
                 if (syncedVideos.isEmpty()) {
-                    _creatorChannelError.value = "Aún no se pudieron obtener los videos del canal."
+                    _creatorChannelError.value = "Aún no se pudieron obtener las pistas del canal."
                 }
             }.onFailure { err ->
                 _creatorChannelError.value = err.message ?: "No se pudo cargar el canal."
+            }
+        }
+    }
+
+    fun loadArtistDiscography(artistName: String) {
+        val clean = artistName.trim()
+        if (clean.isEmpty()) return
+        artistJob?.cancel()
+        _artistDiscography.value = null
+        _artistError.value = null
+        _isLoadingArtist.value = true
+        artistJob = viewModelScope.launch {
+            val res = repository.fetchArtistDiscography(clean)
+            _isLoadingArtist.value = false
+            res.onSuccess { disc ->
+                val savedMap = allSongs.value.associateBy { it.id }
+                val syncedTop = disc.topSongs.map { savedMap[it.id] ?: it }
+                _artistDiscography.value = disc.copy(topSongs = syncedTop)
+            }.onFailure { err ->
+                _artistError.value = err.message ?: "No se pudo cargar la discografía de $clean."
+            }
+        }
+    }
+
+    fun loadAlbumForSong(song: SongEntity) {
+        albumJob?.cancel()
+        _albumDetail.value = null
+        _albumError.value = null
+        _isLoadingAlbum.value = true
+        albumJob = viewModelScope.launch {
+            val res = repository.fetchAlbumForSong(song)
+            _isLoadingAlbum.value = false
+            res.onSuccess { detail ->
+                val savedMap = allSongs.value.associateBy { it.id }
+                val synced = detail.tracks.map { savedMap[it.id] ?: it }
+                _albumDetail.value = detail.copy(tracks = synced)
+            }.onFailure { err ->
+                _albumError.value = err.message ?: "No se pudo cargar el álbum."
+            }
+        }
+    }
+
+    fun loadAlbumBySummary(summary: CatalogAlbumSummary) {
+        albumJob?.cancel()
+        _albumDetail.value = null
+        _albumError.value = null
+        _isLoadingAlbum.value = true
+        albumJob = viewModelScope.launch {
+            val res = repository.fetchAlbumBySummary(summary)
+            _isLoadingAlbum.value = false
+            res.onSuccess { detail ->
+                val savedMap = allSongs.value.associateBy { it.id }
+                val synced = detail.tracks.map { savedMap[it.id] ?: it }
+                _albumDetail.value = detail.copy(tracks = synced)
+            }.onFailure { err ->
+                _albumError.value = err.message ?: "No se pudo cargar el álbum."
             }
         }
     }
