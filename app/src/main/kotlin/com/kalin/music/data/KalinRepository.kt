@@ -186,7 +186,7 @@ class KalinRepository(private val context: Context) {
     fun observeLyrics(songId: String): Flow<LyricsEntity?> = dao.observeLyrics(songId)
 
     suspend fun fetchOnlineLyrics(song: SongEntity): Result<LyricsEntity> {
-        return LrclibClient.fetchLyrics(song.title, song.artist).map { (text, source) ->
+        return LrclibClient.fetchLyrics(song.title, song.artist, song.durationMs).map { (text, source) ->
             val entity = LyricsEntity(songId = song.id, syncedLrc = text, source = source)
             dao.upsertLyrics(entity)
             entity
@@ -489,6 +489,7 @@ class KalinRepository(private val context: Context) {
     suspend fun setShowAudioBadges(enabled: Boolean) = prefs.setShowAudioBadges(enabled)
     suspend fun setTransitionStyle(style: com.kalin.music.data.db.ScreenTransitionStyle) = prefs.setTransitionStyle(style)
     suspend fun setVisualStyle(style: com.kalin.music.data.db.AppVisualStyle) = prefs.setVisualStyle(style)
+    suspend fun setLiquidGlassEffectsEnabled(enabled: Boolean) = prefs.setLiquidGlassEffectsEnabled(enabled)
     suspend fun setSkipSilence(enabled: Boolean) = prefs.setSkipSilence(enabled)
     suspend fun setCrossfadeSeconds(seconds: Int) = prefs.setCrossfadeSeconds(seconds)
     suspend fun setLoudnessNormalize(enabled: Boolean) = prefs.setLoudnessNormalize(enabled)

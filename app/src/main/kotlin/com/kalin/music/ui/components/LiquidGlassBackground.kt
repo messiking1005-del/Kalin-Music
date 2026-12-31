@@ -34,6 +34,8 @@ import com.kalin.music.ui.theme.MidnightLyricsBase
 import com.kalin.music.ui.theme.NovaViolet
 import com.kalin.music.ui.theme.NovaVioletDeep
 import com.kalin.music.ui.theme.NovaVioletSoft
+import com.kalin.music.ui.theme.ThemePaletteSpec
+import com.kalin.music.ui.theme.themePaletteFor
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -111,6 +113,8 @@ uniform float uTime;
 uniform float uGlow;
 uniform float uIsLyrics;
 uniform float uDarker;
+uniform float3 uBase;
+uniform float3 uDeep;
 uniform float3 uAccentA;
 uniform float3 uAccentB;
 
@@ -139,8 +143,8 @@ half4 main(float2 fragCoord) {
     float cyanFlow = smoothstep(0.18, 0.94, foldB);
     float pearl = pow(smoothstep(0.28, 0.97, sheen), 2.0);
 
-    float3 midnight = float3(0.0, 0.047, 0.231);
-    float3 lyricsBase = float3(0.0, 0.020, 0.098);
+    float3 midnight = uBase;
+    float3 lyricsBase = uDeep;
     float3 novaViolet = uAccentA;
     float3 aquaCyan = uAccentB;
     float3 softCyan = mix(uAccentB, float3(1.0, 1.0, 1.0), 0.36);
@@ -223,8 +227,9 @@ private fun ClassicLiquidGlassCanvas(
     val glowStrength = LocalGlowIntensity.current.coerceIn(0.25f, 1f)
     val clock = LocalAmbientClock.current
     val palette = LocalArtworkPalette.current
+    val themeSpec = remember(themeMode) { themePaletteFor(themeMode) }
 
-    val isDarker = themeMode == ThemeMode.PURE_BLACK
+    val isDarker = themeSpec.isDarker
 
     val shader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -253,18 +258,19 @@ private fun ClassicLiquidGlassCanvas(
                 glowStrength = glowStrength,
                 isLyricsMode = isLyricsMode,
                 isDarker = isDarker,
+                themeSpec = themeSpec,
                 accentA = palette.primary,
                 accentB = palette.secondary,
             )
         } else {
             if (isLyricsMode) {
                 drawSoftMidnightLyricsFallback(
-                    w, h, angle, glowStrength,
+                    w, h, angle, glowStrength, themeSpec,
                     palette.primary, palette.secondary, palette.softPrimary, palette.softSecondary, palette.deepPrimary, palette.deepSecondary
                 )
             } else {
                 drawSoftLiquidPrismFallback(
-                    w, h, angle, glowStrength, isDarker,
+                    w, h, angle, glowStrength, isDarker, themeSpec,
                     palette.primary, palette.secondary, palette.softPrimary, palette.softSecondary, palette.deepPrimary, palette.deepSecondary
                 )
             }
@@ -292,6 +298,7 @@ private fun DrawScope.drawShaderLiquidPrism(
     glowStrength: Float,
     isLyricsMode: Boolean,
     isDarker: Boolean,
+    themeSpec: ThemePaletteSpec,
     accentA: Color,
     accentB: Color,
 ) {
@@ -300,6 +307,8 @@ private fun DrawScope.drawShaderLiquidPrism(
     shader.setFloatUniform("uGlow", glowStrength)
     shader.setFloatUniform("uIsLyrics", if (isLyricsMode) 1f else 0f)
     shader.setFloatUniform("uDarker", if (isDarker) 1f else 0f)
+    shader.setFloatUniform("uBase", themeSpec.baseColor.red, themeSpec.baseColor.green, themeSpec.baseColor.blue)
+    shader.setFloatUniform("uDeep", themeSpec.deepBaseColor.red, themeSpec.deepBaseColor.green, themeSpec.deepBaseColor.blue)
     shader.setFloatUniform("uAccentA", accentA.red, accentA.green, accentA.blue)
     shader.setFloatUniform("uAccentB", accentB.red, accentB.green, accentB.blue)
     drawIntoCanvas { canvas ->
@@ -318,6 +327,7 @@ private fun DrawScope.drawSoftLiquidPrismFallback(
     angle: Float,
     glowStrength: Float,
     isDarker: Boolean,
+    themeSpec: ThemePaletteSpec,
     accentA: Color,
     accentB: Color,
     softA: Color,
@@ -325,9 +335,9 @@ private fun DrawScope.drawSoftLiquidPrismFallback(
     deepA: Color,
     deepB: Color,
 ) {
-    val topBase = if (isDarker) MidnightLyricsBase else MidnightDeep
-    val midBase = if (isDarker) MidnightDeep else MidnightBlue
-    val lowerBase = if (isDarker) MidnightLyricsBase else MidnightIndigo
+    val topBase = if (isDarker) themeSpec.deepBaseColor else themeSpec.baseColor
+    val midBase = if (isDarker) themeSpec.deepBaseColor else themeSpec.midColor
+    val lowerBase = if (isDarker) themeSpec.deepBaseColor else themeSpec.baseColor
 
     drawRect(
         brush = Brush.linearGradient(
@@ -335,7 +345,7 @@ private fun DrawScope.drawSoftLiquidPrismFallback(
                 0.0f to topBase,
                 0.38f to midBase,
                 0.72f to lowerBase,
-                1.0f to MidnightLyricsBase,
+                1.0f to themeSpec.deepBaseColor,
             ),
             start = Offset(w * (0.15f + 0.15f * cos(angle)), 0f),
             end = Offset(w * (0.75f + 0.25f * sin(angle)), h),
@@ -410,6 +420,7 @@ private fun DrawScope.drawSoftMidnightLyricsFallback(
     h: Float,
     angle: Float,
     glowStrength: Float,
+    themeSpec: ThemePaletteSpec,
     accentA: Color,
     accentB: Color,
     softA: Color,
@@ -420,10 +431,10 @@ private fun DrawScope.drawSoftMidnightLyricsFallback(
     drawRect(
         brush = Brush.linearGradient(
             colorStops = arrayOf(
-                0.0f to Color(0xFF000418),
-                0.42f to MidnightLyricsBase,
-                0.78f to Color(0xFF020724),
-                1.0f to Color(0xFF000312),
+                0.0f to themeSpec.deepBaseColor,
+                0.42f to themeSpec.deepBaseColor,
+                0.78f to themeSpec.baseColor.copy(alpha = 0.85f),
+                1.0f to themeSpec.deepBaseColor,
             ),
             start = Offset(w * (0.15f + 0.15f * cos(angle)), 0f),
             end = Offset(w * (0.75f + 0.25f * sin(angle)), h),

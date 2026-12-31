@@ -77,26 +77,16 @@ fun ImportPlaylistDialog(
         onDismissRequest = { if (!isImporting) onDismiss() },
         properties = DialogProperties(dismissOnBackPress = !isImporting, dismissOnClickOutside = !isImporting),
     ) {
-        Surface(
+        KalinLiquidGlass(
             shape = shape,
-            color = FrostedGlassMenu,
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(
-                    elevation = 24.dp,
-                    shape = shape,
-                    ambientColor = MidnightLyricsBase,
-                    spotColor = NovaViolet.copy(alpha = 0.50f),
-                )
-                .animatedLiquidGlassBorder(
-                    shape = shape,
-                    widthDp = 1.35.dp,
-                    durationSec = 4.6f,
-                    alphaScale = 1.05f,
-                ),
+            tier = LiquidGlassTier.HERO,
+            tintColor = FrostedGlassMenu.copy(alpha = 0.74f),
+            elevation = 24.dp,
+            rimAlpha = 1.06f,
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                modifier = Modifier.padding(22.dp),
+                modifier = Modifier.fillMaxWidth().padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(

@@ -24,6 +24,7 @@ data class UserSettings(
     val showAudioBadges: Boolean = true,
     val transitionStyle: ScreenTransitionStyle = ScreenTransitionStyle.AUTO,
     val visualStyle: AppVisualStyle = AppVisualStyle.MESH_GLASS_GRAIN,
+    val liquidGlassEffectsEnabled: Boolean = true,
     // Playback & Audio
     val skipSilence: Boolean = false,
     val crossfadeSeconds: Int = 2,
@@ -55,6 +56,7 @@ class AppPreferences(private val context: Context) {
         val SHOW_AUDIO_BADGES = booleanPreferencesKey("show_audio_badges")
         val TRANSITION_STYLE = stringPreferencesKey("transition_style")
         val VISUAL_STYLE = stringPreferencesKey("visual_style")
+        val LIQUID_GLASS_EFFECTS = booleanPreferencesKey("liquid_glass_effects")
 
         val SKIP_SILENCE = booleanPreferencesKey("skip_silence")
         val CROSSFADE_SEC = intPreferencesKey("crossfade_sec")
@@ -94,6 +96,7 @@ class AppPreferences(private val context: Context) {
             showAudioBadges = prefs[Keys.SHOW_AUDIO_BADGES] ?: true,
             transitionStyle = transitionStyle,
             visualStyle = visualStyle,
+            liquidGlassEffectsEnabled = prefs[Keys.LIQUID_GLASS_EFFECTS] ?: true,
             skipSilence = prefs[Keys.SKIP_SILENCE] ?: false,
             crossfadeSeconds = prefs[Keys.CROSSFADE_SEC] ?: 2,
             loudnessNormalize = prefs[Keys.LOUDNESS_NORMALIZE] ?: false,
@@ -120,6 +123,7 @@ class AppPreferences(private val context: Context) {
     suspend fun setShowAudioBadges(enabled: Boolean) = context.dataStore.edit { it[Keys.SHOW_AUDIO_BADGES] = enabled }
     suspend fun setTransitionStyle(style: ScreenTransitionStyle) = context.dataStore.edit { it[Keys.TRANSITION_STYLE] = style.name }
     suspend fun setVisualStyle(style: AppVisualStyle) = context.dataStore.edit { it[Keys.VISUAL_STYLE] = style.name }
+    suspend fun setLiquidGlassEffectsEnabled(enabled: Boolean) = context.dataStore.edit { it[Keys.LIQUID_GLASS_EFFECTS] = enabled }
 
     suspend fun setSkipSilence(enabled: Boolean) = context.dataStore.edit { it[Keys.SKIP_SILENCE] = enabled }
     suspend fun setCrossfadeSeconds(seconds: Int) = context.dataStore.edit { it[Keys.CROSSFADE_SEC] = seconds.coerceIn(0, 10) }

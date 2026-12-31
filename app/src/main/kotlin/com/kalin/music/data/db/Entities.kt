@@ -136,9 +136,11 @@ enum class RepeatModeState {
 }
 
 enum class ThemeMode(val label: String) {
-    OBSIDIAN("Turquesa Neón"),
-    PURE_BLACK("Turquesa Profundo"),
-    SYSTEM("Seguir sistema"),
+    OBSIDIAN("Aqua Nova"),
+    PURE_BLACK("Midnight"),
+    NEBULA_PULSE("Nebula Pulse"),
+    CRIMSON_SLATE("Crimson Slate"),
+    SYSTEM("Sistema"),
 }
 
 enum class ScreenTransitionStyle(val label: String) {

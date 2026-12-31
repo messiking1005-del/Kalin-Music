@@ -142,12 +142,6 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
     private val _downloadedSongIds = MutableStateFlow<Set<String>>(emptySet())
     val downloadedSongIds: StateFlow<Set<String>> = _downloadedSongIds.asStateFlow()
 
-    private val _isVideoMode = MutableStateFlow(false)
-    val isVideoMode: StateFlow<Boolean> = _isVideoMode.asStateFlow()
-
-    private val _isSearchingVideo = MutableStateFlow(false)
-    val isSearchingVideo: StateFlow<Boolean> = _isSearchingVideo.asStateFlow()
-
     private val _downloadingPlaylistId = MutableStateFlow<String?>(null)
     val downloadingPlaylistId: StateFlow<String?> = _downloadingPlaylistId.asStateFlow()
 
@@ -156,9 +150,6 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _playlistDownloadStatus = MutableStateFlow<String?>(null)
     val playlistDownloadStatus: StateFlow<String?> = _playlistDownloadStatus.asStateFlow()
-
-    private var originalSongBeforeVideo: SongEntity? = null
-    private var videoSearchJob: Job? = null
 
     private val _snackbarMessage = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbarMessage: SharedFlow<String> = _snackbarMessage.asSharedFlow()
@@ -525,60 +516,10 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setVideoMode(song: SongEntity, enableVideo: Boolean) {
-        val isYt = YouTubeMusicClient.extractVideoId(song.uri) != null
-        if (!enableVideo) {
-            videoSearchJob?.cancel()
-            _isSearchingVideo.value = false
-            _isVideoMode.value = false
-            return
-        }
-        if (isYt) {
-            if (!_isVideoMode.value) {
-                originalSongBeforeVideo = song
-                _isVideoMode.value = true
-                _snackbarMessage.tryEmit("Mostrando video oficial de YouTube")
-            }
-            return
-        }
-        if (_isSearchingVideo.value) return
-        // Si es pista local/Audius, buscamos su video oficial en YouTube Music
-        videoSearchJob?.cancel()
-        videoSearchJob = viewModelScope.launch {
-            _isSearchingVideo.value = true
-            _snackbarMessage.emit("Buscando video oficial...")
-            val res = repository.searchOnlineTracks("${song.title} ${song.artist} video oficial")
-            val match = res.getOrNull()?.firstOrNull { YouTubeMusicClient.extractVideoId(it.uri) != null }
-            _isSearchingVideo.value = false
-            if (match != null) {
-                originalSongBeforeVideo = song
-                repository.ensureSongSaved(match)
-                playbackController.replaceCurrentSongVersion(match)
-                _isVideoMode.value = true
-            } else {
-                _snackbarMessage.emit("No se encontró video oficial para esta canción.")
-            }
-        }
-    }
-
-    fun toggleVideoMode(song: SongEntity) {
-        val isYt = YouTubeMusicClient.extractVideoId(song.uri) != null
-        val currentlyShowingVideo = _isVideoMode.value && isYt
-        setVideoMode(song, !currentlyShowingVideo)
-    }
-
     fun revertToOriginal(song: SongEntity) {
         playbackController.setPlaybackSpeed(1.0f)
         playbackController.setPlaybackPitch(1.0f)
-        _isVideoMode.value = false
-        val original = originalSongBeforeVideo
-        if (original != null && original.id != song.id) {
-            playbackController.replaceCurrentSongVersion(original)
-            originalSongBeforeVideo = null
-            _snackbarMessage.tryEmit("Revertido a la versión original")
-        } else {
-            _snackbarMessage.tryEmit("Audio restaurado a velocidad y tono originales (1.0x)")
-        }
+        _snackbarMessage.tryEmit("Audio restaurado a velocidad y tono originales (1.0x)")
     }
 
     fun downloadSong(song: SongEntity) {
@@ -708,7 +649,7 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
             appendLine("Álbum: ${song?.album ?: "-"}")
             appendLine("ID: ${song?.id ?: "-"}")
             appendLine("URI: ${song?.uri ?: "-"}")
-            appendLine("Estado: isPlaying=${st.isPlaying}, buffering=${st.isResolvingStream}, videoMode=${_isVideoMode.value}")
+            appendLine("Estado: isPlaying=${st.isPlaying}, buffering=${st.isResolvingStream}")
             appendLine("Posición: ${st.positionMs} ms / ${st.durationMs} ms")
             appendLine("Velocidad/Tono: ${st.speed}x / ${st.pitch}x")
             appendLine("Cola: ${st.queue.size} canciones (índice ${st.currentIndex})")
@@ -813,8 +754,13 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
             repository.ensureSongSaved(song)
             val result = repository.fetchOnlineLyrics(song)
             _isFetchingLyrics.value = false
-            result.onSuccess {
-                _snackbarMessage.emit("Letras sincronizadas cargadas desde LRCLib")
+            result.onSuccess { lyrics ->
+                val label = if (lyrics.source == "Lyrics.ovh") {
+                    "Letras cargadas desde Lyrics.ovh"
+                } else {
+                    "Letras sincronizadas cargadas desde LRCLib"
+                }
+                _snackbarMessage.emit(label)
             }.onFailure { err ->
                 _snackbarMessage.emit(err.message ?: "No se encontraron letras en línea")
             }
@@ -958,6 +904,10 @@ class KalinViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setVisualStyle(style: com.kalin.music.data.db.AppVisualStyle) {
         viewModelScope.launch { repository.setVisualStyle(style) }
+    }
+
+    fun setLiquidGlassEffectsEnabled(enabled: Boolean) {
+        viewModelScope.launch { repository.setLiquidGlassEffectsEnabled(enabled) }
     }
 
     fun toggleVisualStyle() {

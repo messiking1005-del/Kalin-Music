@@ -37,14 +37,16 @@ val LocalAmbientClock = compositionLocalOf<State<Float>> { mutableFloatStateOf(0
  * Se reinicia suavemente cada 3600s para mantener máxima precisión numérica.
  */
 @Composable
-fun rememberAmbientClockState(): State<Float> {
+fun rememberAmbientClockState(isActive: Boolean = true): State<Float> {
     val state = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isActive) {
+        if (!isActive) return@LaunchedEffect
         var startNanos = -1L
+        val baseOffsetSec = state.floatValue.toDouble()
         while (true) {
             withFrameNanos { frameTimeNanos ->
                 if (startNanos < 0L) startNanos = frameTimeNanos
-                val elapsedSec = ((frameTimeNanos - startNanos) / 1_000_000_000.0) % 3600.0
+                val elapsedSec = (baseOffsetSec + ((frameTimeNanos - startNanos) / 1_000_000_000.0)) % 3600.0
                 state.floatValue = elapsedSec.toFloat()
             }
         }

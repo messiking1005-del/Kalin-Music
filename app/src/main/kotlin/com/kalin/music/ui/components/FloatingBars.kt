@@ -130,27 +130,15 @@ fun FloatingMiniPlayer(
     val clock = LocalAmbientClock.current
     val miniShape = RoundedCornerShape(24.dp)
 
-    Surface(
+    KalinLiquidGlass(
         shape = miniShape,
-        color = FrostedGlassPill,
+        tier = LiquidGlassTier.HERO,
+        elevation = 18.dp,
+        rimAlpha = 1.08f,
+        onClick = onExpand,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .shadow(16.dp, miniShape, ambientColor = MidnightLyricsBase, spotColor = NovaViolet.copy(alpha = 0.55f))
-            .glassMeshFinish(
-                shape = miniShape,
-                cornerRadiusDp = 24.dp,
-                highlightAlpha = 0.15f,
-                rimAlpha = 0.34f,
-            )
-            .animatedLiquidGlassBorder(
-                shape = miniShape,
-                widthDp = 1.35.dp,
-                durationSec = 4.8f,
-                alphaScale = 1.05f,
-            )
-            .clip(miniShape)
-            .clickable(onClick = onExpand)
             .testTag("mini_player_bar"),
     ) {
         Column {
@@ -287,29 +275,19 @@ fun FloatingPillNavBar(
             .padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
+        KalinLiquidGlass(
             shape = CircleShape,
-            color = FrostedGlassPill,
+            tier = LiquidGlassTier.HERO,
+            elevation = 20.dp,
+            rimAlpha = 1.12f,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
-                .shadow(16.dp, CircleShape, ambientColor = MidnightLyricsBase, spotColor = AquaCyan.copy(alpha = 0.45f))
-                .glassMeshFinish(
-                    shape = CircleShape,
-                    cornerRadiusDp = 32.dp,
-                    highlightAlpha = 0.16f,
-                    rimAlpha = 0.34f,
-                )
-                .animatedLiquidGlassBorder(
-                    shape = CircleShape,
-                    widthDp = 1.35.dp,
-                    durationSec = 5.0f,
-                    alphaScale = 1.05f,
-                ),
+                .height(64.dp),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .fillMaxHeight()
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceEvenly,

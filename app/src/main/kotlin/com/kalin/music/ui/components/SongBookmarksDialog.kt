@@ -73,15 +73,16 @@ fun SongBookmarksDialog(
     val shape = RoundedCornerShape(26.dp)
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
+        KalinLiquidGlass(
             shape = shape,
-            color = FrostedGlassMenu,
-            modifier = Modifier
-                .fillMaxWidth()
-                .animatedLiquidGlassBorder(shape, widthDp = 1.3.dp, durationSec = 5.4f, alphaScale = 1.0f),
+            tier = LiquidGlassTier.HERO,
+            tintColor = FrostedGlassMenu.copy(alpha = 0.74f),
+            elevation = 24.dp,
+            rimAlpha = 1.04f,
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier.fillMaxWidth().padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(

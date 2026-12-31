@@ -204,43 +204,144 @@ val KalinShapes = Shapes(
     extraLarge = RoundedCornerShape(32.dp),
 )
 
+// =========================================================================
+// TEMA: NEBULA PULSE (Abyss #014E6A · Nebula #28AFCB · Pulse #FF3D8E)
+// =========================================================================
+val NebulaAbyss = Color(0xFF014E6A)
+val NebulaCyan = Color(0xFF28AFCB)
+val NebulaPulse = Color(0xFFFF3D8E)
+val NebulaDeepBase = Color(0xFF001C28)
+val NebulaIndigo = Color(0xFF062C42)
+val NebulaCyanSoft = Color(0xFF7AD4E7)
+val NebulaPulseSoft = Color(0xFFFF82B6)
+
+// =========================================================================
+// TEMA: CRIMSON SLATE (Greige #C6B9AE · Slate Gray #6B6B6B · Crimson Red #B3242A)
+// =========================================================================
+val CrimsonGreige = Color(0xFFC6B9AE)
+val CrimsonSlateGray = Color(0xFF6B6B6B)
+val CrimsonRed = Color(0xFFB3242A)
+val CrimsonDeepBase = Color(0xFF1A1819)
+val CrimsonMidBase = Color(0xFF2D2A2B)
+val CrimsonGreigeSoft = Color(0xFFE1D7CF)
+val CrimsonRedSoft = Color(0xFFDF5A60)
+
+data class ThemePaletteSpec(
+    val baseColor: Color,
+    val deepBaseColor: Color,
+    val midColor: Color,
+    val accentA: Color,
+    val accentB: Color,
+    val softA: Color,
+    val softB: Color,
+    val deepA: Color,
+    val deepB: Color,
+    val surfaceColor: Color,
+    val borderColor: Color,
+    val isDarker: Boolean,
+)
+
+fun themePaletteFor(themeMode: ThemeMode): ThemePaletteSpec = when (themeMode) {
+    ThemeMode.NEBULA_PULSE -> ThemePaletteSpec(
+        baseColor = NebulaAbyss,
+        deepBaseColor = NebulaDeepBase,
+        midColor = NebulaIndigo,
+        accentA = NebulaPulse,
+        accentB = NebulaCyan,
+        softA = NebulaPulseSoft,
+        softB = NebulaCyanSoft,
+        deepA = Color(0xFF4F0E32),
+        deepB = Color(0xFF01364A),
+        surfaceColor = Color(0xCC013144),
+        borderColor = Color(0x5A28AFCB),
+        isDarker = false,
+    )
+    ThemeMode.CRIMSON_SLATE -> ThemePaletteSpec(
+        baseColor = CrimsonMidBase,
+        deepBaseColor = CrimsonDeepBase,
+        midColor = Color(0xFF433F3E),
+        accentA = CrimsonRed,
+        accentB = CrimsonGreige,
+        softA = CrimsonRedSoft,
+        softB = CrimsonGreigeSoft,
+        deepA = Color(0xFF4D1013),
+        deepB = Color(0xFF4F4944),
+        surfaceColor = Color(0xCC242122),
+        borderColor = Color(0x5AC6B9AE),
+        isDarker = false,
+    )
+    ThemeMode.PURE_BLACK -> ThemePaletteSpec(
+        baseColor = MidnightDeep,
+        deepBaseColor = MidnightLyricsBase,
+        midColor = MidnightBlue,
+        accentA = NovaViolet,
+        accentB = AquaCyan,
+        softA = NovaVioletSoft,
+        softB = AquaCyanSoft,
+        deepA = NovaVioletDeep,
+        deepB = AquaCyanDeep,
+        surfaceColor = Color(0xCC000519),
+        borderColor = FrostedBorder,
+        isDarker = true,
+    )
+    ThemeMode.OBSIDIAN, ThemeMode.SYSTEM -> ThemePaletteSpec(
+        baseColor = MidnightBlue,
+        deepBaseColor = MidnightLyricsBase,
+        midColor = MidnightIndigo,
+        accentA = NovaViolet,
+        accentB = AquaCyan,
+        softA = NovaVioletSoft,
+        softB = AquaCyanSoft,
+        deepA = NovaVioletDeep,
+        deepB = AquaCyanDeep,
+        surfaceColor = Color(0xCC000C3B),
+        borderColor = FrostedBorder,
+        isDarker = false,
+    )
+}
+
 @Composable
 fun KalinMusicTheme(
     themeMode: ThemeMode = ThemeMode.OBSIDIAN,
     accentColor: Color = AquaCyan,
     content: @Composable () -> Unit,
 ) {
+    val paletteSpec = themePaletteFor(themeMode)
+    val effectiveTargetAccent = if (accentColor == AquaCyan && (themeMode == ThemeMode.NEBULA_PULSE || themeMode == ThemeMode.CRIMSON_SLATE)) {
+        paletteSpec.accentB
+    } else accentColor
+
     val animatedAccent by animateColorAsState(
-        targetValue = accentColor,
+        targetValue = effectiveTargetAccent,
         animationSpec = tween(durationMillis = 700),
         label = "accent_anim",
     )
 
-    val isDarker = themeMode == ThemeMode.PURE_BLACK
+    val isDarker = paletteSpec.isDarker
     val colorScheme = darkColorScheme(
         primary = animatedAccent,
-        onPrimary = MidnightLyricsBase,
-        primaryContainer = if (isDarker) Color(0x66000826) else Color(0x55004F5C),
+        onPrimary = paletteSpec.deepBaseColor,
+        primaryContainer = paletteSpec.deepB.copy(alpha = 0.62f),
         onPrimaryContainer = ChromeSilver,
-        secondary = AquaCyanSoft,
-        onSecondary = MidnightLyricsBase,
-        secondaryContainer = if (isDarker) Color(0x52000723) else FrostedGlassHigh,
+        secondary = paletteSpec.softB,
+        onSecondary = paletteSpec.deepBaseColor,
+        secondaryContainer = if (isDarker) Color(0x52000723) else paletteSpec.baseColor.copy(alpha = 0.56f),
         onSecondaryContainer = ChromeSilver,
-        tertiary = NovaViolet,
+        tertiary = paletteSpec.accentA,
         onTertiary = ChromeSilver,
         background = Color.Transparent,
         onBackground = ChromeSilver,
-        surface = if (isDarker) Color(0xCC000519) else Color(0xCC000C3B),
+        surface = paletteSpec.surfaceColor,
         onSurface = ChromeSilver,
-        surfaceVariant = if (isDarker) Color(0x59000723) else FrostedGlass,
+        surfaceVariant = paletteSpec.baseColor.copy(alpha = 0.42f),
         onSurfaceVariant = SteelSilver,
-        surfaceContainerLowest = MidnightLyricsBase,
-        surfaceContainerLow = Color(0x66000A30),
-        surfaceContainer = if (isDarker) Color(0x78000723) else FrostedGlassHigh,
-        surfaceContainerHigh = Color(0x66041452),
-        surfaceContainerHighest = Color(0x80100D4A),
-        outline = FrostedBorder,
-        outlineVariant = FrostedBorderSubtle,
+        surfaceContainerLowest = paletteSpec.deepBaseColor,
+        surfaceContainerLow = paletteSpec.deepBaseColor.copy(alpha = 0.68f),
+        surfaceContainer = paletteSpec.baseColor.copy(alpha = 0.52f),
+        surfaceContainerHigh = paletteSpec.midColor.copy(alpha = 0.56f),
+        surfaceContainerHighest = paletteSpec.deepA.copy(alpha = 0.62f),
+        outline = paletteSpec.borderColor,
+        outlineVariant = paletteSpec.accentA.copy(alpha = 0.24f),
         error = Color(0xFFF49AC1),
     )
 

@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -50,14 +49,11 @@ import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -122,8 +118,10 @@ import com.kalin.music.ui.components.AnimatedGlassCircleButton
 import com.kalin.music.ui.components.AnimatedGlowIconButton
 import com.kalin.music.ui.components.ArtworkImage
 import com.kalin.music.ui.components.GlowingOutlinedText
+import com.kalin.music.ui.components.KalinLiquidGlass
 import com.kalin.music.ui.components.LiquidGlassBackground
 import com.kalin.music.ui.components.LiquidGlassMode
+import com.kalin.music.ui.components.LiquidGlassTier
 import com.kalin.music.ui.components.LocalAmbientClock
 import com.kalin.music.ui.components.LyricFlowCinematicPanel
 import com.kalin.music.ui.components.LyricsOffsetDialog
@@ -169,8 +167,6 @@ fun NowPlayingScreen(
     lyricsFontSizeSp: Float,
     vinylModeDefault: Boolean,
     isFetchingLyrics: Boolean,
-    isVideoMode: Boolean,
-    isSearchingVideo: Boolean,
     isDownloaded: Boolean,
     isDisliked: Boolean,
     onDismiss: () -> Unit,
@@ -184,8 +180,6 @@ fun NowPlayingScreen(
     onDislikeSong: (SongEntity) -> Unit,
     onShareSong: (SongEntity) -> Unit,
     onRevertToOriginal: (SongEntity) -> Unit,
-    onToggleVideoMode: (SongEntity) -> Unit,
-    onSetVideoMode: (SongEntity, Boolean) -> Unit,
     onAddToPlaylist: (SongEntity) -> Unit,
     onStartRadio: (SongEntity) -> Unit,
     onPlayNext: (SongEntity) -> Unit,
@@ -204,7 +198,6 @@ fun NowPlayingScreen(
     onPlayQueueItem: (SongEntity) -> Unit,
     onMoveQueueItem: (Int, Int) -> Unit,
     onRemoveQueueItem: (Int) -> Unit,
-    onVideoSlotBoundsChanged: (Rect?) -> Unit,
     bookmarks: List<SongBookmark> = emptyList(),
     onAddBookmark: (SongEntity, Long, String) -> Unit = { _, _, _ -> },
     onRemoveBookmark: (String) -> Unit = {},
@@ -225,20 +218,6 @@ fun NowPlayingScreen(
     var showDriveMode by remember { mutableStateOf(false) }
     var showBookmarksDialog by remember { mutableStateOf(false) }
     val songBookmarks = remember(bookmarks, song.id) { bookmarks.filter { it.songId == song.id } }
-
-    val currentIsYt = remember(song.uri) { YouTubeMusicClient.extractVideoId(song.uri) != null }
-    val showVideoFrame = isVideoMode && currentIsYt
-
-    // Si se activa el modo video, aseguramos que el panel esté mostrando el contenedor de portada/video
-    LaunchedEffect(showVideoFrame) {
-        if (showVideoFrame) panelMode = PlayerPanelMode.ARTWORK
-    }
-    DisposableEffect(showVideoFrame, panelMode) {
-        if (!showVideoFrame || panelMode != PlayerPanelMode.ARTWORK) {
-            onVideoSlotBoundsChanged(null)
-        }
-        onDispose { onVideoSlotBoundsChanged(null) }
-    }
 
     val clock = LocalAmbientClock.current
     var lyricsDarkAlpha by remember { mutableFloatStateOf(if (panelMode == PlayerPanelMode.LYRICS) 1f else 0f) }
@@ -381,15 +360,6 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // Selector visible Solo audio / Video sin interrumpir la reproducción
-            AudioVideoModeToggle(
-                isVideoActive = showVideoFrame,
-                isSearchingVideo = isSearchingVideo,
-                onSelectAudio = { onSetVideoMode(song, false) },
-                onSelectVideo = { onSetVideoMode(song, true) },
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            )
-
             // Panel central: Portada con halo turquesa / Letras sincronizadas / Cola
             Box(
                 modifier = Modifier
@@ -404,7 +374,7 @@ fun NowPlayingScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                val effectiveVinyl = vinylMode && !showVideoFrame
+                                val effectiveVinyl = vinylMode
                                 val shape = if (effectiveVinyl) CircleShape else RoundedCornerShape(24.dp)
                                 // Halo ambiental sutil AQUA NOVA detrás de la portada
                                 Box(
@@ -425,8 +395,8 @@ fun NowPlayingScreen(
                                         .background(
                                             Brush.radialGradient(
                                                 colors = listOf(
-                                                    AquaCyan.copy(alpha = 0.24f),
-                                                    NovaViolet.copy(alpha = 0.14f),
+                                                    artworkPalette.secondary.copy(alpha = 0.24f),
+                                                    artworkPalette.primary.copy(alpha = 0.14f),
                                                     Color.Transparent,
                                                 )
                                             )
@@ -434,29 +404,22 @@ fun NowPlayingScreen(
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth(if (showVideoFrame) 0.98f else 0.89f)
-                                        .aspectRatio(if (showVideoFrame) 16f / 9f else 1f)
-                                        .onGloballyPositioned { coords ->
-                                            if (showVideoFrame && panelMode == PlayerPanelMode.ARTWORK) {
-                                                onVideoSlotBoundsChanged(coords.boundsInRoot())
-                                            }
-                                        }
+                                        .fillMaxWidth(0.89f)
+                                        .aspectRatio(1f)
                                         .shadow(
                                             elevation = 24.dp,
                                             shape = shape,
                                             ambientColor = MidnightLyricsBase,
-                                            spotColor = AquaCyan.copy(alpha = 0.45f),
+                                            spotColor = artworkPalette.secondary.copy(alpha = 0.45f),
                                         )
                                         .clip(shape)
                                         .border(
                                             width = if (effectiveVinyl) 5.dp else 1.0.dp,
-                                            color = if (showVideoFrame) AquaCyan.copy(alpha = 0.78f)
-                                            else if (effectiveVinyl) MidnightLyricsBase.copy(alpha = 0.85f)
+                                            color = if (effectiveVinyl) MidnightLyricsBase.copy(alpha = 0.85f)
                                             else FrostedBorder.copy(alpha = 0.48f),
                                             shape = shape,
                                         )
-                                        .background(if (showVideoFrame) Color(0xFF000519) else Color.Transparent)
-                                        .clickable { if (!showVideoFrame) vinylMode = !vinylMode },
+                                        .clickable { vinylMode = !vinylMode },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     ArtworkImage(
@@ -480,84 +443,6 @@ fun NowPlayingScreen(
                                                 .background(PlayerCoreNavy)
                                                 .border(2.5.dp, NeonAqua, CircleShape),
                                         )
-                                    }
-                                    if (showVideoFrame && playback.errorMessage != null) {
-                                        val ctx = LocalContext.current
-                                        val ytId = YouTubeMusicClient.extractVideoId(song.uri)
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(Color(0xE0000519))
-                                                .padding(16.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                            ) {
-                                                Text(
-                                                    text = playback.errorMessage,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = Color.White,
-                                                    maxLines = 3,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                    Surface(
-                                                        shape = CircleShape,
-                                                        color = Color(0x5500C9C9),
-                                                        modifier = Modifier
-                                                            .clip(CircleShape)
-                                                            .clickable(onClick = onTogglePlay)
-                                                            .testTag("video_retry_button"),
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = Icons.Rounded.Refresh,
-                                                                contentDescription = null,
-                                                                tint = Color.White,
-                                                                modifier = Modifier.size(16.dp),
-                                                            )
-                                                            Text("Reintentar", color = Color.White, style = MaterialTheme.typography.labelMedium)
-                                                        }
-                                                    }
-                                                    if (ytId != null) {
-                                                        Surface(
-                                                            shape = CircleShape,
-                                                            color = Color(0x33FFFFFF),
-                                                            modifier = Modifier
-                                                                .clip(CircleShape)
-                                                                .clickable {
-                                                                    runCatching {
-                                                                        ctx.startActivity(
-                                                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$ytId"))
-                                                                        )
-                                                                    }
-                                                                }
-                                                                .testTag("video_open_youtube_button"),
-                                                        ) {
-                                                            Row(
-                                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                            ) {
-                                                                Icon(
-                                                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                                                    contentDescription = null,
-                                                                    tint = Color.White,
-                                                                    modifier = Modifier.size(16.dp),
-                                                                )
-                                                                Text("YouTube", color = Color.White, style = MaterialTheme.typography.labelMedium)
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
                                     }
                                 }
                             }
@@ -697,15 +582,11 @@ fun NowPlayingScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Surface(
+                    KalinLiquidGlass(
                         shape = CircleShape,
-                        color = Color(0x66000A30),
-                        modifier = Modifier.animatedLiquidGlassBorder(
-                            shape = CircleShape,
-                            widthDp = 1.0.dp,
-                            durationSec = 5.0f,
-                            alphaScale = 0.95f,
-                        ),
+                        tier = LiquidGlassTier.CONTROL,
+                        elevation = 4.dp,
+                        rimAlpha = 0.95f,
                     ) {
                         Text(
                             text = if (playback.sleepTimerMinutesRemaining > 0) {
@@ -713,25 +594,20 @@ fun NowPlayingScreen(
                             } else qualityPillText,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                             color = Color(0xFFEAFDFF),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                         )
                     }
-                    Surface(
+                    KalinLiquidGlass(
                         shape = CircleShape,
-                        color = if (songBookmarks.isNotEmpty()) AquaCyan.copy(alpha = 0.35f) else Color(0x66000A30),
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { showBookmarksDialog = true }
-                            .animatedLiquidGlassBorder(
-                                shape = CircleShape,
-                                widthDp = 1.0.dp,
-                                durationSec = 5.2f,
-                                alphaScale = 0.95f,
-                            )
-                            .testTag("player_bookmarks_button"),
+                        tier = LiquidGlassTier.CONTROL,
+                        tintColor = if (songBookmarks.isNotEmpty()) AquaCyan.copy(alpha = 0.35f) else null,
+                        elevation = 4.dp,
+                        rimAlpha = 0.95f,
+                        onClick = { showBookmarksDialog = true },
+                        modifier = Modifier.testTag("player_bookmarks_button"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -791,25 +667,15 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.height(20.dp))
 
-            // Barra inferior cápsula de vidrio esmerilado con borde fluido animado
-            Surface(
+            // Barra inferior cápsula de cristal líquido real
+            KalinLiquidGlass(
                 shape = RoundedCornerShape(32.dp),
-                color = FrostedGlassPill,
+                tier = LiquidGlassTier.HERO,
+                elevation = 18.dp,
+                rimAlpha = 1.1f,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(62.dp)
-                    .shadow(
-                        elevation = 14.dp,
-                        shape = RoundedCornerShape(32.dp),
-                        ambientColor = MidnightLyricsBase,
-                        spotColor = AquaCyan.copy(alpha = 0.4f),
-                    )
-                    .animatedLiquidGlassBorder(
-                        shape = RoundedCornerShape(32.dp),
-                        widthDp = 1.25.dp,
-                        durationSec = 4.8f,
-                        alphaScale = 1.08f,
-                    ),
+                    .height(62.dp),
             ) {
                 Row(
                     modifier = Modifier
@@ -897,7 +763,6 @@ fun NowPlayingScreen(
         if (showActionsMenu) {
             SongActionsMenuDialog(
                 song = song,
-                isVideoMode = showVideoFrame,
                 isDownloaded = isDownloaded,
                 isDisliked = isDisliked,
                 onDismiss = { showActionsMenu = false },
@@ -905,7 +770,6 @@ fun NowPlayingScreen(
                 onDislike = { onDislikeSong(song) },
                 onShare = { onShareSong(song) },
                 onRevertToOriginal = { onRevertToOriginal(song) },
-                onToggleVideoMode = { onToggleVideoMode(song) },
                 onAddToPlaylist = { onAddToPlaylist(song) },
                 onStartRadio = { onStartRadio(song) },
                 onPlayNext = { onPlayNext(song) },
@@ -958,104 +822,6 @@ fun NowPlayingScreen(
                 onNext = onNext,
                 onToggleLike = onToggleLike,
             )
-        }
-    }
-}
-
-@Composable
-private fun AudioVideoModeToggle(
-    isVideoActive: Boolean,
-    isSearchingVideo: Boolean,
-    onSelectAudio: () -> Unit,
-    onSelectVideo: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val pillShape = CircleShape
-    Surface(
-        shape = pillShape,
-        color = Color(0x52000A30),
-        modifier = modifier
-            .animatedLiquidGlassBorder(
-                shape = pillShape,
-                widthDp = 1.0.dp,
-                durationSec = 5.4f,
-                alphaScale = 0.92f,
-            ),
-    ) {
-        Row(
-            modifier = Modifier.padding(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            val audioSelected = !isVideoActive && !isSearchingVideo
-            Surface(
-                shape = pillShape,
-                color = if (audioSelected) Color(0x5500C9C9) else Color.Transparent,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(pillShape)
-                    .clickable(onClick = onSelectAudio)
-                    .testTag("player_mode_audio"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Headphones,
-                        contentDescription = null,
-                        tint = if (audioSelected) Color.White else SteelSilver,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = "Solo audio",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = if (audioSelected) FontWeight.Bold else FontWeight.Medium,
-                        ),
-                        color = if (audioSelected) Color.White else SteelSilver,
-                    )
-                }
-            }
-
-            val videoSelected = isVideoActive || isSearchingVideo
-            Surface(
-                shape = pillShape,
-                color = if (videoSelected) Color(0x66B000D8) else Color.Transparent,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(pillShape)
-                    .clickable(enabled = !isSearchingVideo, onClick = onSelectVideo)
-                    .testTag("player_mode_video"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (isSearchingVideo) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
-                            color = AquaCyanSoft,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Videocam,
-                            contentDescription = null,
-                            tint = if (videoSelected) Color.White else SteelSilver,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    Text(
-                        text = if (isSearchingVideo) "Buscando..." else "Video",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = if (videoSelected) FontWeight.Bold else FontWeight.Medium,
-                        ),
-                        color = if (videoSelected) Color.White else SteelSilver,
-                    )
-                }
-            }
         }
     }
 }
@@ -1263,6 +1029,10 @@ private fun NeonRingPlayPauseButton(
         label = "play_ring_scale",
     )
 
+    val artPalette = LocalArtworkPalette.current
+    val dynCyan = androidx.compose.ui.graphics.lerp(AquaCyan, artPalette.secondary, 0.45f)
+    val dynViolet = androidx.compose.ui.graphics.lerp(NovaViolet, artPalette.primary, 0.45f)
+
     Box(
         modifier = modifier
             .size(116.dp)
@@ -1282,26 +1052,48 @@ private fun NeonRingPlayPauseButton(
                 clockPulse(t, 0.92f, 1.04f, 3.6f)
             }
 
-            // Resplandor exterior discreto Nova Violet + Aqua Cyan
+            // Núcleo circular Liquid Glass translúcido con reflejo interior blanco y tinte adaptativo
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        NovaViolet.copy(alpha = 0.40f),
-                        AquaCyan.copy(alpha = 0.24f),
+                        dynViolet.copy(alpha = 0.44f),
+                        dynCyan.copy(alpha = 0.28f),
                         Color.Transparent,
                     ),
                     center = center,
-                    radius = r * 1.02f * haloScale,
+                    radius = r * 1.04f * haloScale,
                 ),
                 center = center,
-                radius = r * 1.02f * haloScale,
+                radius = r * 1.04f * haloScale,
             )
 
-            // Núcleo circular Midnight oscuro
             drawCircle(
-                color = MidnightLyricsBase,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        MidnightLyricsBase.copy(alpha = 0.88f),
+                        dynCyan.copy(alpha = 0.18f),
+                        dynViolet.copy(alpha = 0.20f),
+                    ),
+                    start = Offset(center.x - r * 0.7f, center.y - r * 0.7f),
+                    end = Offset(center.x + r * 0.7f, center.y + r * 0.7f),
+                ),
                 radius = r * 0.68f,
                 center = center,
+            )
+            // Bisel interior blanco superior para sensación de lente gruesa
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.White.copy(alpha = 0.56f),
+                        0.42f to Color.Transparent,
+                        1.0f to AquaCyanSoft.copy(alpha = 0.24f),
+                    ),
+                    startY = center.y - r * 0.66f,
+                    endY = center.y + r * 0.66f,
+                ),
+                radius = r * 0.65f,
+                center = center,
+                style = Stroke(width = 1.2.dp.toPx()),
             )
 
             // Anillos concéntricos Liquid Glass giratorios continuos
@@ -1418,12 +1210,12 @@ private fun GlowingOutlineSkipButton(
             val pulse = clockPulse(t, 0.91f, 1.09f, 2.6f, phaseOffsetRad = if (isNext) 1.0f else 0f)
             val r = size.minDimension / 2f
             val center = Offset(size.width / 2f, size.height / 2f)
-            // Halo radial coordinado con el botón Play
+            // Lente circular Liquid Glass con núcleo translúcido y bisel blanco
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        AquaCyan.copy(alpha = 0.28f),
-                        NovaViolet.copy(alpha = 0.14f),
+                        AquaCyan.copy(alpha = 0.30f),
+                        NovaViolet.copy(alpha = 0.18f),
                         Color.Transparent,
                     ),
                     center = center,
@@ -1431,6 +1223,33 @@ private fun GlowingOutlineSkipButton(
                 ),
                 center = center,
                 radius = r * pulse,
+            )
+            drawCircle(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        MidnightLyricsBase.copy(alpha = 0.56f),
+                        AquaCyan.copy(alpha = 0.14f),
+                        NovaViolet.copy(alpha = 0.16f),
+                    ),
+                    start = Offset(center.x - r * 0.72f, center.y - r * 0.72f),
+                    end = Offset(center.x + r * 0.72f, center.y + r * 0.72f),
+                ),
+                radius = r * 0.74f,
+                center = center,
+            )
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.White.copy(alpha = 0.48f),
+                        0.45f to Color.Transparent,
+                        1.0f to NovaVioletSoft.copy(alpha = 0.22f),
+                    ),
+                    startY = center.y - r * 0.72f,
+                    endY = center.y + r * 0.72f,
+                ),
+                radius = r * 0.71f,
+                center = center,
+                style = Stroke(width = 1.0.dp.toPx()),
             )
             // Anillo exterior giratorio continuo Nova Violet ↔ Aqua Cyan
             rotate(degrees = ringRotation, pivot = center) {
@@ -1566,17 +1385,12 @@ private fun QueuePanel(
     onFilterArtist: () -> Unit = {},
     onOnlySimilar: () -> Unit = {},
 ) {
-    Surface(
+    KalinLiquidGlass(
         shape = RoundedCornerShape(24.dp),
-        color = Color(0x78000A30),
-        modifier = Modifier
-            .fillMaxSize()
-            .animatedLiquidGlassBorder(
-                shape = RoundedCornerShape(24.dp),
-                widthDp = 1.25.dp,
-                durationSec = 5.2f,
-                alphaScale = 1.05f,
-            ),
+        tier = LiquidGlassTier.HERO,
+        elevation = 14.dp,
+        rimAlpha = 1.02f,
+        modifier = Modifier.fillMaxSize(),
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(

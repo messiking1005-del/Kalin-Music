@@ -71,6 +71,8 @@ import com.kalin.music.ui.components.ArtworkImage
 import com.kalin.music.ui.components.AudioFormatBadge
 import com.kalin.music.ui.components.CreatorChannelSection
 import com.kalin.music.ui.components.GlowingOutlinedText
+import com.kalin.music.ui.components.KalinLiquidGlass
+import com.kalin.music.ui.components.LiquidGlassTier
 import com.kalin.music.ui.components.SectionHeader
 import com.kalin.music.ui.components.SongRow
 import com.kalin.music.ui.components.animatedLiquidGlassBorder
@@ -491,35 +493,31 @@ fun HomeScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 pair.forEach { song ->
                                     val isCurrent = playback.currentSong?.id == song.id
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = if (isCurrent) Color(0x52FFFFFF) else FrostedGlass,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .border(
-                                                1.dp,
-                                                if (isCurrent) Color.White else FrostedBorder.copy(alpha = 0.4f),
-                                                RoundedCornerShape(16.dp),
-                                            )
-                                            .clickable { onPlaySong(song, allSongs) },
+                                    KalinLiquidGlass(
+                                        shape = RoundedCornerShape(18.dp),
+                                        tier = LiquidGlassTier.CARD,
+                                        tintColor = if (isCurrent) Color(0x4500C9C9) else null,
+                                        elevation = if (isCurrent) 10.dp else 6.dp,
+                                        rimAlpha = if (isCurrent) 1.1f else 0.88f,
+                                        onClick = { onPlaySong(song, allSongs) },
+                                        modifier = Modifier.weight(1f),
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(6.dp),
+                                            modifier = Modifier.fillMaxWidth().padding(6.dp),
                                         ) {
                                             ArtworkImage(
                                                 artworkUri = song.artworkUri,
                                                 contentDescription = song.title,
                                                 accentHex = song.accentHex,
-                                                cornerRadius = 11.dp,
+                                                cornerRadius = 12.dp,
                                                 modifier = Modifier.size(48.dp),
                                             )
                                             Spacer(Modifier.width(10.dp))
                                             Text(
                                                 text = song.title,
                                                 style = MaterialTheme.typography.titleMedium,
-                                                color = if (isCurrent) AquaAbyss else Color.White,
+                                                color = Color.White,
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.padding(end = 6.dp),
@@ -545,35 +543,43 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         items(playlists, key = { it.playlist.id }) { pw ->
-                            Column(
-                                modifier = Modifier
-                                    .width(152.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .clickable { onOpenPlaylist(pw.playlist.id) },
+                            KalinLiquidGlass(
+                                shape = RoundedCornerShape(22.dp),
+                                tier = LiquidGlassTier.CARD,
+                                elevation = 8.dp,
+                                rimAlpha = 0.96f,
+                                onClick = { onOpenPlaylist(pw.playlist.id) },
+                                modifier = Modifier.width(164.dp),
                             ) {
-                                ArtworkImage(
-                                    artworkUri = pw.playlist.artworkUri,
-                                    contentDescription = pw.playlist.name,
-                                    accentHex = pw.playlist.accentHex,
-                                    cornerRadius = 18.dp,
+                                Column(
                                     modifier = Modifier
-                                        .size(152.dp)
-                                        .border(1.dp, FrostedBorder.copy(alpha = 0.5f), RoundedCornerShape(18.dp)),
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    text = pw.playlist.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = "${pw.songs.size} pistas",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFFD4E2EE),
-                                )
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                ) {
+                                    ArtworkImage(
+                                        artworkUri = pw.playlist.artworkUri,
+                                        contentDescription = pw.playlist.name,
+                                        accentHex = pw.playlist.accentHex,
+                                        cornerRadius = 15.dp,
+                                        modifier = Modifier
+                                            .size(144.dp)
+                                            .border(1.dp, FrostedBorder.copy(alpha = 0.45f), RoundedCornerShape(15.dp)),
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = pw.playlist.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${pw.songs.size} pistas",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color(0xFFD4E2EE),
+                                    )
+                                }
                             }
                         }
                     }

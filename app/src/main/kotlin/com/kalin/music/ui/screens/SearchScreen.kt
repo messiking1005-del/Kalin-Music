@@ -60,6 +60,8 @@ import com.kalin.music.ui.components.AnimatedGlowIconButton
 import com.kalin.music.ui.components.ArtworkImage
 import com.kalin.music.ui.components.EmptyStateCard
 import com.kalin.music.ui.components.GlowingOutlinedText
+import com.kalin.music.ui.components.KalinLiquidGlass
+import com.kalin.music.ui.components.LiquidGlassTier
 import com.kalin.music.ui.components.SectionHeader
 import com.kalin.music.ui.components.SongRow
 import com.kalin.music.ui.components.animatedLiquidGlassBorder
@@ -149,107 +151,121 @@ fun SearchScreen(
                     color = Color(0xFFD4E2EE),
                 )
                 Spacer(Modifier.height(12.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                KalinLiquidGlass(
+                    shape = RoundedCornerShape(24.dp),
+                    tier = LiquidGlassTier.HERO,
+                    elevation = 14.dp,
+                    rimAlpha = 1.02f,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        placeholder = {
-                            Text(
-                                text = if (onlineMode) "Busca canciones o artistas en YouTube..." else "Canciones, artistas, álbumes...",
-                                color = Color(0xCCD5F3F7),
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = query,
+                                onValueChange = onQueryChange,
+                                placeholder = {
+                                    Text(
+                                        text = if (onlineMode) "Busca canciones o artistas en YouTube..." else "Canciones, artistas, álbumes...",
+                                        color = Color(0xCCD5F3F7),
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White) },
+                                trailingIcon = {
+                                    if (query.isNotEmpty()) {
+                                        AnimatedGlowIconButton(onClick = { onQueryChange("") }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = "Limpiar búsqueda", tint = Color.White)
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(18.dp),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { onSubmitQuery(query) }),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = Color(0x40000C3B),
+                                    unfocusedContainerColor = Color(0x28000A30),
+                                    focusedBorderColor = Color(0xFF00C9C9),
+                                    unfocusedBorderColor = FrostedBorder.copy(alpha = 0.6f),
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("search_input_field"),
                             )
-                        },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.White) },
-                        trailingIcon = {
-                            if (query.isNotEmpty()) {
-                                AnimatedGlowIconButton(onClick = { onQueryChange("") }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Limpiar búsqueda", tint = Color.White)
+                            if (onlineMode) {
+                                Button(
+                                    onClick = { onSearchOnline(query) },
+                                    enabled = query.isNotBlank() && !isSearchingOnline,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color.White,
+                                        contentColor = AquaAbyss,
+                                    ),
+                                    shape = RoundedCornerShape(16.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+                                    modifier = Modifier.testTag("search_online_go_button"),
+                                ) {
+                                    Icon(Icons.Rounded.Search, contentDescription = "Buscar en línea")
                                 }
                             }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { onSubmitQuery(query) }),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color(0x66000C3B),
-                            unfocusedContainerColor = Color(0x4D000A30),
-                            focusedBorderColor = Color(0xFF00C9C9),
-                            unfocusedBorderColor = FrostedBorder,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("search_input_field"),
-                    )
-                    if (onlineMode) {
-                        Button(
-                            onClick = { onSearchOnline(query) },
-                            enabled = query.isNotBlank() && !isSearchingOnline,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White,
-                                contentColor = AquaAbyss,
-                            ),
-                            shape = RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-                            modifier = Modifier.testTag("search_online_go_button"),
-                        ) {
-                            Icon(Icons.Rounded.Search, contentDescription = "Buscar en línea")
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            FilterChip(
+                                selected = onlineMode,
+                                onClick = { onSetOnlineMode(true) },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                label = { Text("En línea (Gratis)") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = Color(0x30FFFFFF),
+                                    labelColor = Color.White,
+                                    iconColor = Color.White,
+                                    selectedContainerColor = Color.White,
+                                    selectedLabelColor = AquaAbyss,
+                                    selectedLeadingIconColor = AquaAbyss,
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = onlineMode,
+                                    borderColor = FrostedBorder.copy(alpha = 0.45f),
+                                    selectedBorderColor = Color.White,
+                                ),
+                                modifier = Modifier.testTag("search_mode_online"),
+                            )
+                            FilterChip(
+                                selected = !onlineMode,
+                                onClick = { onSetOnlineMode(false) },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.LibraryMusic, contentDescription = null, modifier = Modifier.size(18.dp))
+                                },
+                                label = { Text("Mi biblioteca") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = Color(0x30FFFFFF),
+                                    labelColor = Color.White,
+                                    iconColor = Color.White,
+                                    selectedContainerColor = Color.White,
+                                    selectedLabelColor = AquaAbyss,
+                                    selectedLeadingIconColor = AquaAbyss,
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = !onlineMode,
+                                    borderColor = FrostedBorder.copy(alpha = 0.45f),
+                                    selectedBorderColor = Color.White,
+                                ),
+                                modifier = Modifier.testTag("search_mode_library"),
+                            )
                         }
                     }
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(
-                        selected = onlineMode,
-                        onClick = { onSetOnlineMode(true) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(18.dp))
-                        },
-                        label = { Text("En línea (Gratis)") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = Color(0x30FFFFFF),
-                            labelColor = Color.White,
-                            iconColor = Color.White,
-                            selectedContainerColor = Color.White,
-                            selectedLabelColor = AquaAbyss,
-                            selectedLeadingIconColor = AquaAbyss,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = onlineMode,
-                            borderColor = FrostedBorder.copy(alpha = 0.45f),
-                            selectedBorderColor = Color.White,
-                        ),
-                        modifier = Modifier.testTag("search_mode_online"),
-                    )
-                    FilterChip(
-                        selected = !onlineMode,
-                        onClick = { onSetOnlineMode(false) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.LibraryMusic, contentDescription = null, modifier = Modifier.size(18.dp))
-                        },
-                        label = { Text("Mi biblioteca") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = Color(0x30FFFFFF),
-                            labelColor = Color.White,
-                            iconColor = Color.White,
-                            selectedContainerColor = Color.White,
-                            selectedLabelColor = AquaAbyss,
-                            selectedLeadingIconColor = AquaAbyss,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = !onlineMode,
-                            borderColor = FrostedBorder.copy(alpha = 0.45f),
-                            selectedBorderColor = Color.White,
-                        ),
-                        modifier = Modifier.testTag("search_mode_library"),
-                    )
                 }
             }
         }
@@ -302,30 +318,37 @@ fun SearchScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             pair.forEach { (label, searchTerm, colors) ->
                                 val genreShape = RoundedCornerShape(20.dp)
-                                Box(
+                                KalinLiquidGlass(
+                                    shape = genreShape,
+                                    tier = LiquidGlassTier.CARD,
+                                    tintColor = colors.first().copy(alpha = 0.42f),
+                                    elevation = 6.dp,
+                                    onClick = { onSubmitQuery(searchTerm) },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(88.dp)
-                                        .clip(genreShape)
-                                        .background(Brush.linearGradient(colors))
-                                        .animatedLiquidGlassBorder(genreShape, widthDp = 1.2.dp, durationSec = 5.4f, alphaScale = 0.9f)
-                                        .clickable { onSubmitQuery(searchTerm) }
-                                        .padding(14.dp),
+                                        .height(88.dp),
                                 ) {
-                                    Column(modifier = Modifier.align(Alignment.BottomStart)) {
-                                        GlowingOutlinedText(
-                                            text = label,
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fillColor = Color.White,
-                                            glowColor = ElectricCyan,
-                                            strokeWidthDp = 1.4.dp,
-                                            glowRadius = 6f,
-                                        )
-                                        Text(
-                                            text = "Explorar pistas",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = Color(0xFFE0FAFC),
-                                        )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Brush.linearGradient(colors.map { it.copy(alpha = 0.42f) }))
+                                            .padding(14.dp),
+                                    ) {
+                                        Column(modifier = Modifier.align(Alignment.BottomStart)) {
+                                            GlowingOutlinedText(
+                                                text = label,
+                                                style = MaterialTheme.typography.titleLarge,
+                                                fillColor = Color.White,
+                                                glowColor = ElectricCyan,
+                                                strokeWidthDp = 1.4.dp,
+                                                glowRadius = 6f,
+                                            )
+                                            Text(
+                                                text = "Explorar pistas",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = Color(0xFFE0FAFC),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -378,16 +401,16 @@ fun SearchScreen(
 
                 onlineSearchError != null -> {
                     item {
-                        Surface(
+                        KalinLiquidGlass(
                             shape = RoundedCornerShape(20.dp),
-                            color = FrostedGlass,
+                            tier = LiquidGlassTier.CARD,
+                            elevation = 8.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp)
-                                .border(1.dp, FrostedBorder.copy(alpha = 0.55f), RoundedCornerShape(20.dp)),
+                                .padding(horizontal = 20.dp),
                         ) {
                             Column(
-                                modifier = Modifier.padding(20.dp),
+                                modifier = Modifier.fillMaxWidth().padding(20.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Text("No se pudo buscar en línea", style = MaterialTheme.typography.titleMedium, color = Color.White)

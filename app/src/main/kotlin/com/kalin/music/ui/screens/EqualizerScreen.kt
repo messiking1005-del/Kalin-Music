@@ -49,6 +49,8 @@ import com.kalin.music.ui.components.AnimatedGlassCircleButton
 import com.kalin.music.ui.components.AnimatedGlowIconButton
 import com.kalin.music.ui.components.AudioFormatBadge
 import com.kalin.music.ui.components.GlowingOutlinedText
+import com.kalin.music.ui.components.KalinLiquidGlass
+import com.kalin.music.ui.components.LiquidGlassTier
 import com.kalin.music.ui.components.SaveEqPresetDialog
 import com.kalin.music.ui.components.animatedLiquidGlassBorder
 import com.kalin.music.ui.theme.AquaAbyss
@@ -217,16 +219,16 @@ fun EqualizerScreen(
 
         // Ecualizador gráfico de 5 bandas
         item {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = FrostedGlass,
+            KalinLiquidGlass(
+                shape = eqCardShape,
+                tier = LiquidGlassTier.CARD,
+                elevation = 8.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .animatedLiquidGlassBorder(eqCardShape, widthDp = 1.2.dp, durationSec = 5.4f, alphaScale = 0.92f),
+                    .padding(horizontal = 20.dp),
             ) {
                 Column(
-                    modifier = Modifier.padding(18.dp),
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text("Ecualizador de 5 bandas", style = MaterialTheme.typography.titleLarge, color = Color.White)
@@ -265,16 +267,16 @@ fun EqualizerScreen(
 
         // Dinámica y graves
         item {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = FrostedGlass,
+            KalinLiquidGlass(
+                shape = eqCardShape,
+                tier = LiquidGlassTier.CARD,
+                elevation = 8.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .animatedLiquidGlassBorder(eqCardShape, widthDp = 1.2.dp, durationSec = 5.8f, alphaScale = 0.92f),
+                    .padding(horizontal = 20.dp),
             ) {
                 Column(
-                    modifier = Modifier.padding(18.dp),
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("Dinámica y graves", style = MaterialTheme.typography.titleLarge, color = Color.White)
@@ -314,16 +316,16 @@ fun EqualizerScreen(
 
         // Reverberación
         item {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = FrostedGlass,
+            KalinLiquidGlass(
+                shape = eqCardShape,
+                tier = LiquidGlassTier.CARD,
+                elevation = 8.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .animatedLiquidGlassBorder(eqCardShape, widthDp = 1.2.dp, durationSec = 6.2f, alphaScale = 0.92f),
+                    .padding(horizontal = 20.dp),
             ) {
                 Column(
-                    modifier = Modifier.padding(18.dp),
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text("Reverberación de sala", style = MaterialTheme.typography.titleLarge, color = Color.White)
@@ -356,16 +358,16 @@ fun EqualizerScreen(
 
         // Velocidad y tono
         item {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = FrostedGlass,
+            KalinLiquidGlass(
+                shape = eqCardShape,
+                tier = LiquidGlassTier.CARD,
+                elevation = 8.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .animatedLiquidGlassBorder(eqCardShape, widthDp = 1.2.dp, durationSec = 6.6f, alphaScale = 0.92f),
+                    .padding(horizontal = 20.dp),
             ) {
                 Column(
-                    modifier = Modifier.padding(18.dp),
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("Velocidad y tono", style = MaterialTheme.typography.titleLarge, color = Color.White)

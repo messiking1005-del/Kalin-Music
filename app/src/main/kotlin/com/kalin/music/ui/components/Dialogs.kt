@@ -91,9 +91,12 @@ private fun LiquidGlassAnimatedDialog(
     val shape = RoundedCornerShape(28.dp)
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
+        KalinLiquidGlass(
             shape = shape,
-            color = DialogSurfaceColor,
+            tier = LiquidGlassTier.HERO,
+            tintColor = DialogSurfaceColor.copy(alpha = 0.74f),
+            elevation = 24.dp,
+            rimAlpha = 1.06f,
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
@@ -102,22 +105,10 @@ private fun LiquidGlassAnimatedDialog(
                     scaleX = s
                     scaleY = s
                     alpha = p
-                }
-                .shadow(
-                    elevation = 24.dp,
-                    shape = shape,
-                    ambientColor = MidnightLyricsBase,
-                    spotColor = NovaViolet.copy(alpha = 0.50f),
-                )
-                .animatedLiquidGlassBorder(
-                    shape = shape,
-                    widthDp = 1.35.dp,
-                    durationSec = 4.6f,
-                    alphaScale = 1.05f,
-                ),
+                },
         ) {
             Column(
-                modifier = Modifier.padding(22.dp),
+                modifier = Modifier.fillMaxWidth().padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(

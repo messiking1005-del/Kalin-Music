@@ -350,6 +350,13 @@ class YouTubeEmbedPlayer(
         evalJs(wv, "window.kalinYT && window.kalinYT.setSpeed($currentSpeed);")
     }
 
+    fun setVolume(volumePercent: Int) {
+        val clamped = volumePercent.coerceIn(0, 100)
+        val wv = webView ?: return
+        if (!apiReady) return
+        evalJs(wv, "window.kalinYT && window.kalinYT.setVolume($clamped);")
+    }
+
     fun stop() {
         activeSessionToken++
         timeoutJob?.cancel()
@@ -686,6 +693,18 @@ class YouTubeEmbedPlayer(
                 setSpeed: function(speed) {
                   if (!ready || !player) return;
                   try { player.setPlaybackRate(speed); } catch (e) {}
+                },
+                setVolume: function(vol) {
+                  if (!ready || !player) return;
+                  try {
+                    var clamped = Math.max(0, Math.min(100, Number(vol) || 0));
+                    if (typeof player.unMute === 'function' && clamped > 0) {
+                      player.unMute();
+                    }
+                    if (typeof player.setVolume === 'function') {
+                      player.setVolume(clamped);
+                    }
+                  } catch (e) {}
                 }
               };
 

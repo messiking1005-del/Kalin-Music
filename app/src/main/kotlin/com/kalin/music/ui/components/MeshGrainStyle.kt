@@ -43,6 +43,8 @@ import com.kalin.music.ui.theme.MidnightLyricsBase
 import com.kalin.music.ui.theme.NovaViolet
 import com.kalin.music.ui.theme.NovaVioletDeep
 import com.kalin.music.ui.theme.NovaVioletSoft
+import com.kalin.music.ui.theme.ThemePaletteSpec
+import com.kalin.music.ui.theme.themePaletteFor
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -67,6 +69,9 @@ uniform float uTime;
 uniform float uGlow;
 uniform float uIsLyrics;
 uniform float uDarker;
+uniform float3 uBase;
+uniform float3 uDeep;
+uniform float3 uMid;
 uniform float3 uAccentA;
 uniform float3 uAccentB;
 
@@ -99,10 +104,10 @@ half4 main(float2 fragCoord) {
     float w4 = exp(-dot(p - n4, p - n4) * 3.2);
     float w5 = exp(-dot(p - n5, p - n5) * 2.5);
 
-    // Paleta oficial AQUA NOVA – MIDNIGHT mezclada dinámicamente con la portada actual
-    float3 midnight     = float3(0.000, 0.047, 0.231); // #000C3B
-    float3 lyricsBase   = float3(0.000, 0.020, 0.098); // #000519
-    float3 indigo       = float3(0.047, 0.039, 0.259); // #0C0A42
+    // Paleta del tema activo mezclada dinámicamente con la portada actual
+    float3 midnight     = uBase;
+    float3 lyricsBase   = uDeep;
+    float3 indigo       = uMid;
     float3 novaViolet   = uAccentA;
     float3 violetSoft   = mix(uAccentA, float3(1.0, 1.0, 1.0), 0.36);
     float3 aquaCyan     = uAccentB;
@@ -177,7 +182,8 @@ fun MeshGrainBackground(
     val glowStrength = LocalGlowIntensity.current.coerceIn(0.25f, 1f)
     val clock = LocalAmbientClock.current
     val palette = LocalArtworkPalette.current
-    val isDarker = themeMode == ThemeMode.PURE_BLACK
+    val themeSpec = remember(themeMode) { themePaletteFor(themeMode) }
+    val isDarker = themeSpec.isDarker
 
     val shader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -211,6 +217,7 @@ fun MeshGrainBackground(
                 glowStrength = glowStrength,
                 isLyricsMode = isLyricsMode,
                 isDarker = isDarker,
+                themeSpec = themeSpec,
                 accentA = palette.primary,
                 accentB = palette.secondary,
             )
@@ -222,6 +229,7 @@ fun MeshGrainBackground(
                 glowStrength = glowStrength,
                 isLyricsMode = isLyricsMode,
                 isDarker = isDarker,
+                themeSpec = themeSpec,
                 accentA = palette.primary,
                 accentB = palette.secondary,
                 softA = palette.softPrimary,
@@ -248,6 +256,7 @@ private fun DrawScope.drawMeshGrainShader(
     glowStrength: Float,
     isLyricsMode: Boolean,
     isDarker: Boolean,
+    themeSpec: ThemePaletteSpec,
     accentA: Color,
     accentB: Color,
 ) {
@@ -256,6 +265,9 @@ private fun DrawScope.drawMeshGrainShader(
     shader.setFloatUniform("uGlow", glowStrength)
     shader.setFloatUniform("uIsLyrics", if (isLyricsMode) 1f else 0f)
     shader.setFloatUniform("uDarker", if (isDarker) 1f else 0f)
+    shader.setFloatUniform("uBase", themeSpec.baseColor.red, themeSpec.baseColor.green, themeSpec.baseColor.blue)
+    shader.setFloatUniform("uDeep", themeSpec.deepBaseColor.red, themeSpec.deepBaseColor.green, themeSpec.deepBaseColor.blue)
+    shader.setFloatUniform("uMid", themeSpec.midColor.red, themeSpec.midColor.green, themeSpec.midColor.blue)
     shader.setFloatUniform("uAccentA", accentA.red, accentA.green, accentA.blue)
     shader.setFloatUniform("uAccentB", accentB.red, accentB.green, accentB.blue)
     drawIntoCanvas { canvas ->
@@ -271,6 +283,7 @@ private fun DrawScope.drawMeshGrainFallback(
     glowStrength: Float,
     isLyricsMode: Boolean,
     isDarker: Boolean,
+    themeSpec: ThemePaletteSpec,
     accentA: Color,
     accentB: Color,
     softA: Color,
@@ -279,11 +292,11 @@ private fun DrawScope.drawMeshGrainFallback(
     deepB: Color,
     grainPaint: AndroidPaint,
 ) {
-    val baseTop = if (isLyricsMode) Color(0xFF000414) else if (isDarker) MidnightLyricsBase else MidnightDeep
-    val baseBottom = if (isLyricsMode) MidnightLyricsBase else MidnightBlue
+    val baseTop = if (isLyricsMode) themeSpec.deepBaseColor else if (isDarker) themeSpec.deepBaseColor else themeSpec.baseColor
+    val baseBottom = if (isLyricsMode) themeSpec.deepBaseColor else themeSpec.midColor
     drawRect(
         brush = Brush.verticalGradient(
-            listOf(baseTop, if (isLyricsMode) Color(0xFF020722) else MidnightIndigo, baseBottom)
+            listOf(baseTop, if (isLyricsMode) themeSpec.deepBaseColor else themeSpec.midColor, baseBottom)
         )
     )
 

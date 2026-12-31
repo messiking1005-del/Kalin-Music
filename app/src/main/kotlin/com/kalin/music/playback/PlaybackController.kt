@@ -84,6 +84,9 @@ class PlaybackController(
 
     private var positionJob: Job? = null
     private var sleepJob: Job? = null
+    private var volumeFadeJob: Job? = null
+    private var isVolumeFading: Boolean = false
+    private var ytVolume: Int = 100
     private var singleSourceMode = false
     private var isUsingYouTubeEmbed = false
     private var activeYouTubeVideoId: String? = null
@@ -393,11 +396,18 @@ class PlaybackController(
             player.prepare()
         }
         KalinPlaybackService.ensureStarted(appContext)
+        volumeFadeJob?.cancel()
+        isVolumeFading = false
+        player.volume = 0f
         player.playWhenReady = true
+        fadeInExoPlayer(durationMs = 360L)
         onSongStarted(song)
     }
 
     private fun playYouTubeTrack(videoId: String) {
+        volumeFadeJob?.cancel()
+        isVolumeFading = false
+        ytVolume = 100
         stopPositionUpdates()
         player.stop()
         isUsingYouTubeEmbed = true
@@ -604,6 +614,7 @@ class PlaybackController(
         val currentYtId = st.currentSong?.let { YouTubeMusicClient.extractVideoId(it.uri) }
         if (st.isResolvingStream) {
             if (currentYtId != null && isUsingYouTubeEmbed) {
+                cancelVolumeFade()
                 youTubePlayer.pause()
                 _state.update { it.copy(isResolvingStream = false, isPlaying = false) }
             }
@@ -619,10 +630,10 @@ class PlaybackController(
                 return
             }
             if (ytIsPlaying) {
-                youTubePlayer.pause()
+                fadeOutAndPauseYouTube(durationMs = 340L)
             } else {
                 _state.update { it.copy(isResolvingStream = true, errorMessage = null) }
-                youTubePlayer.play()
+                fadeInAndPlayYouTube(durationMs = 420L)
             }
             return
         }
@@ -630,10 +641,10 @@ class PlaybackController(
             player.prepare()
         }
         if (player.isPlaying) {
-            player.pause()
+            fadeOutAndPauseExoPlayer(durationMs = 340L)
         } else {
             KalinPlaybackService.ensureStarted(appContext)
-            player.play()
+            fadeInAndPlayExoPlayer(durationMs = 420L)
         }
     }
 
@@ -642,12 +653,107 @@ class PlaybackController(
         val currentYtId = st.currentSong?.let { YouTubeMusicClient.extractVideoId(it.uri) }
         if (currentYtId != null && isUsingYouTubeEmbed) {
             if (ytIsPlaying || st.isResolvingStream) {
-                youTubePlayer.pause()
+                fadeOutAndPauseYouTube(durationMs = 280L)
             }
             return
         }
         if (player.isPlaying || player.playWhenReady) {
+            fadeOutAndPauseExoPlayer(durationMs = 280L)
+        }
+    }
+
+    private fun cancelVolumeFade() {
+        volumeFadeJob?.cancel()
+        volumeFadeJob = null
+        isVolumeFading = false
+    }
+
+    private fun fadeOutAndPauseExoPlayer(durationMs: Long) {
+        cancelVolumeFade()
+        isVolumeFading = true
+        val startVol = player.volume.coerceIn(0.05f, 1f)
+        val steps = 16
+        val stepDelay = (durationMs / steps).coerceAtLeast(12L)
+        volumeFadeJob = scope.launch {
+            for (i in 1..steps) {
+                val p = i.toFloat() / steps.toFloat()
+                // Curva suave cuadrática para que baje con naturalidad
+                val v = startVol * (1f - p) * (1f - p)
+                player.volume = v.coerceIn(0f, 1f)
+                delay(stepDelay)
+            }
+            player.volume = 0f
             player.pause()
+            isVolumeFading = false
+        }
+    }
+
+    private fun fadeInAndPlayExoPlayer(durationMs: Long) {
+        cancelVolumeFade()
+        player.volume = 0f
+        player.play()
+        fadeInExoPlayer(durationMs)
+    }
+
+    private fun fadeInExoPlayer(durationMs: Long) {
+        isVolumeFading = true
+        val startVol = player.volume.coerceIn(0f, 0.9f)
+        val steps = 18
+        val stepDelay = (durationMs / steps).coerceAtLeast(12L)
+        volumeFadeJob = scope.launch {
+            for (i in 1..steps) {
+                val p = i.toFloat() / steps.toFloat()
+                val eased = 1f - (1f - p) * (1f - p)
+                val v = startVol + (1f - startVol) * eased
+                player.volume = v.coerceIn(0f, 1f)
+                delay(stepDelay)
+            }
+            player.volume = 1f
+            isVolumeFading = false
+        }
+    }
+
+    private fun fadeOutAndPauseYouTube(durationMs: Long) {
+        cancelVolumeFade()
+        isVolumeFading = true
+        val startVol = ytVolume.coerceIn(10, 100)
+        val steps = 10
+        val stepDelay = (durationMs / steps).coerceAtLeast(20L)
+        volumeFadeJob = scope.launch {
+            for (i in 1..steps) {
+                val p = i.toFloat() / steps.toFloat()
+                val v = (startVol * (1f - p) * (1f - p)).toInt().coerceIn(0, 100)
+                ytVolume = v
+                youTubePlayer.setVolume(v)
+                delay(stepDelay)
+            }
+            ytVolume = 0
+            youTubePlayer.setVolume(0)
+            youTubePlayer.pause()
+            isVolumeFading = false
+        }
+    }
+
+    private fun fadeInAndPlayYouTube(durationMs: Long) {
+        cancelVolumeFade()
+        isVolumeFading = true
+        ytVolume = 0
+        youTubePlayer.setVolume(0)
+        youTubePlayer.play()
+        val steps = 12
+        val stepDelay = (durationMs / steps).coerceAtLeast(20L)
+        volumeFadeJob = scope.launch {
+            for (i in 1..steps) {
+                val p = i.toFloat() / steps.toFloat()
+                val eased = 1f - (1f - p) * (1f - p)
+                val v = (100f * eased).toInt().coerceIn(0, 100)
+                ytVolume = v
+                youTubePlayer.setVolume(v)
+                delay(stepDelay)
+            }
+            ytVolume = 100
+            youTubePlayer.setVolume(100)
+            isVolumeFading = false
         }
     }
 
@@ -806,7 +912,7 @@ class PlaybackController(
     }
 
     private fun applyCrossfadeEnvelope() {
-        if (isUsingYouTubeEmbed) return
+        if (isUsingYouTubeEmbed || isVolumeFading) return
         val fadeSec = _state.value.crossfadeSeconds
         if (fadeSec <= 0 || !player.isPlaying) {
             if (player.volume != 1f) player.volume = 1f
@@ -837,6 +943,7 @@ class PlaybackController(
     }
 
     fun release() {
+        cancelVolumeFade()
         stopPositionUpdates()
         sleepJob?.cancel()
         youTubePlayer.release()

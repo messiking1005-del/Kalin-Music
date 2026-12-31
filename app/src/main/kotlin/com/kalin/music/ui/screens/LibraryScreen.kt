@@ -79,9 +79,12 @@ import com.kalin.music.ui.components.AnimatedGlowIconButton
 import com.kalin.music.ui.components.ArtworkImage
 import com.kalin.music.ui.components.EmptyStateCard
 import com.kalin.music.ui.components.GlowingOutlinedText
+import com.kalin.music.ui.components.KalinLiquidGlass
+import com.kalin.music.ui.components.LiquidGlassTier
 import com.kalin.music.ui.components.PlaylistEditorDialog
 import com.kalin.music.ui.components.SongRow
 import com.kalin.music.ui.components.animatedLiquidGlassBorder
+import com.kalin.music.ui.components.kalinLiquidGlassSurface
 import com.kalin.music.ui.theme.AquaAbyss
 import com.kalin.music.ui.theme.AquaCyan
 import com.kalin.music.ui.theme.AquaCyanSoft
@@ -216,8 +219,12 @@ fun LibraryScreen(
                                 expanded = sortMenuExpanded,
                                 onDismissRequest = { sortMenuExpanded = false },
                                 modifier = Modifier
-                                    .background(Color(0xEE000A30))
-                                    .animatedLiquidGlassBorder(RoundedCornerShape(14.dp), widthDp = 1.2.dp, durationSec = 4.8f, alphaScale = 1.0f),
+                                    .kalinLiquidGlassSurface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        tier = LiquidGlassTier.HERO,
+                                        tintColor = Color(0xC8000A30),
+                                        elevation = 16.dp,
+                                    ),
                             ) {
                                 SortOption.entries.forEach { opt ->
                                     DropdownMenuItem(
@@ -237,18 +244,18 @@ fun LibraryScreen(
 
                 // Escáner de música del dispositivo
                 val scannerShape = RoundedCornerShape(20.dp)
-                Surface(
+                KalinLiquidGlass(
                     shape = scannerShape,
-                    color = FrostedGlass,
+                    tier = LiquidGlassTier.CARD,
+                    elevation = 8.dp,
+                    enabled = !isScanning,
+                    onClick = { permissionLauncher.launch(audioPermission) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(end = 8.dp)
-                        .animatedLiquidGlassBorder(scannerShape, widthDp = 1.2.dp, durationSec = 5.2f, alphaScale = 0.95f)
-                        .clip(scannerShape)
-                        .clickable(enabled = !isScanning) { permissionLauncher.launch(audioPermission) },
+                        .padding(end = 8.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (isScanning) {
@@ -359,19 +366,18 @@ fun LibraryScreen(
             LibraryFilter.PLAYLISTS -> {
                 item {
                     val importShape = RoundedCornerShape(18.dp)
-                    Surface(
+                    KalinLiquidGlass(
                         shape = importShape,
-                        color = FrostedGlass,
+                        tier = LiquidGlassTier.CARD,
+                        elevation = 8.dp,
+                        onClick = onImportPlaylistClick,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
-                            .animatedLiquidGlassBorder(importShape, widthDp = 1.2.dp, durationSec = 5.0f, alphaScale = 0.95f)
-                            .clip(importShape)
-                            .clickable(onClick = onImportPlaylistClick)
                             .testTag("library_import_playlist_card"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
@@ -414,38 +420,47 @@ fun LibraryScreen(
                     }
                 } else {
                     items(playlists, key = { it.playlist.id }) { pw ->
-                        Row(
+                        KalinLiquidGlass(
+                            shape = RoundedCornerShape(20.dp),
+                            tier = LiquidGlassTier.CARD,
+                            elevation = 6.dp,
+                            onClick = { onOpenPlaylist(pw.playlist.id) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onOpenPlaylist(pw.playlist.id) }
-                                .padding(horizontal = 20.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .padding(horizontal = 20.dp),
                         ) {
-                            ArtworkImage(
-                                artworkUri = pw.playlist.artworkUri,
-                                contentDescription = pw.playlist.name,
-                                accentHex = pw.playlist.accentHex,
-                                cornerRadius = 14.dp,
+                            Row(
                                 modifier = Modifier
-                                    .size(60.dp)
-                                    .border(1.dp, FrostedBorder.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
-                            )
-                            Spacer(Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(pw.playlist.name, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                ArtworkImage(
+                                    artworkUri = pw.playlist.artworkUri,
+                                    contentDescription = pw.playlist.name,
+                                    accentHex = pw.playlist.accentHex,
+                                    cornerRadius = 14.dp,
+                                    modifier = Modifier
+                                        .size(60.dp)
+                                        .border(1.dp, FrostedBorder.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                                )
+                                Spacer(Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(pw.playlist.name, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                    Text(
+                                        text = pw.playlist.description.ifBlank { "${pw.songs.size} pista(s)" },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color(0xFFD4E2EE),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                                 Text(
-                                    text = pw.playlist.description.ifBlank { "${pw.songs.size} pista(s)" },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFFD4E2EE),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    text = "${pw.songs.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = NeonAqua,
                                 )
                             }
-                            Text(
-                                text = "${pw.songs.size}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = NeonAqua,
-                            )
                         }
                     }
                 }
@@ -454,28 +469,37 @@ fun LibraryScreen(
             LibraryFilter.ALBUMS -> {
                 items(albums.entries.toList(), key = { it.key }) { (albumName, tracks) ->
                     val lead = tracks.first()
-                    Row(
+                    KalinLiquidGlass(
+                        shape = RoundedCornerShape(20.dp),
+                        tier = LiquidGlassTier.CARD,
+                        elevation = 6.dp,
+                        onClick = { selectedCollection = albumName to tracks },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { selectedCollection = albumName to tracks }
-                            .padding(horizontal = 20.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(horizontal = 20.dp),
                     ) {
-                        ArtworkImage(
-                            artworkUri = lead.artworkUri,
-                            contentDescription = albumName,
-                            accentHex = lead.accentHex,
-                            cornerRadius = 14.dp,
-                            modifier = Modifier.size(60.dp),
-                        )
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(albumName, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                            Text(
-                                text = "${lead.artist} • ${tracks.size} pista(s)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFFD4E2EE),
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ArtworkImage(
+                                artworkUri = lead.artworkUri,
+                                contentDescription = albumName,
+                                accentHex = lead.accentHex,
+                                cornerRadius = 14.dp,
+                                modifier = Modifier.size(60.dp),
                             )
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(albumName, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                Text(
+                                    text = "${lead.artist} • ${tracks.size} pista(s)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color(0xFFD4E2EE),
+                                )
+                            }
                         }
                     }
                 }
@@ -744,19 +768,20 @@ fun PlaylistDetailScreen(
                     }
                 }
                 val allSaved = songs.isNotEmpty() && offlineCount >= songs.size
-                val dlShape = RoundedCornerShape(16.dp)
-                Surface(
+                val dlShape = RoundedCornerShape(18.dp)
+                KalinLiquidGlass(
                     shape = dlShape,
-                    color = if (allSaved) Color(0x2A00C9C9) else FrostedGlass,
+                    tier = LiquidGlassTier.CARD,
+                    tintColor = if (allSaved) Color(0x3800C9C9) else null,
+                    elevation = 6.dp,
+                    enabled = songs.isNotEmpty() && !isDownloading,
+                    onClick = onDownloadPlaylist,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .animatedLiquidGlassBorder(dlShape, widthDp = 1.05.dp, durationSec = 5.0f, alphaScale = 0.9f)
-                        .clip(dlShape)
-                        .clickable(enabled = songs.isNotEmpty() && !isDownloading) { onDownloadPlaylist() }
                         .testTag("playlist_download_all_button"),
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(

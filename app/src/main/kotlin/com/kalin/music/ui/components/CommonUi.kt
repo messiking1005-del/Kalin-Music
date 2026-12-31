@@ -219,6 +219,7 @@ fun AnimatedGlassCircleButton(
         label = "glass_btn_scale",
     )
     val clock = LocalAmbientClock.current
+    val artworkPalette = com.kalin.music.ui.theme.LocalArtworkPalette.current
     val durSec = (if (active) ringDurationMs * 0.65f else ringDurationMs.toFloat()) / 1000f
 
     Box(
@@ -238,11 +239,13 @@ fun AnimatedGlassCircleButton(
             val haloPulse = clockPulse(t, if (active) 0.88f else 0.92f, if (active) 1.14f else 1.06f, if (active) 1.9f else 2.8f)
             val r = size.minDimension / 2f
             val center = Offset(size.width / 2f, size.height / 2f)
+            val cyanGlow = androidx.compose.ui.graphics.lerp(AquaCyan, artworkPalette.secondary, 0.45f)
+            val violetGlow = androidx.compose.ui.graphics.lerp(NovaViolet, artworkPalette.primary, 0.45f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        (if (active) AquaCyan else NovaViolet).copy(alpha = if (active) 0.42f else 0.26f),
-                        (if (active) NovaViolet else AquaCyan).copy(alpha = if (active) 0.22f else 0.14f),
+                        (if (active) cyanGlow else violetGlow).copy(alpha = if (active) 0.44f else 0.28f),
+                        (if (active) violetGlow else cyanGlow).copy(alpha = if (active) 0.24f else 0.16f),
                         Color.Transparent,
                     ),
                     center = center,
@@ -251,26 +254,50 @@ fun AnimatedGlassCircleButton(
                 center = center,
                 radius = r * haloPulse,
             )
+            // Núcleo translúcido cristalino con gradiente diagonal holográfico
             drawCircle(
-                color = containerColor,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        containerColor.copy(alpha = 0.68f),
+                        cyanGlow.copy(alpha = 0.14f),
+                        violetGlow.copy(alpha = 0.16f),
+                    ),
+                    start = Offset(center.x - r, center.y - r),
+                    end = Offset(center.x + r, center.y + r),
+                ),
                 radius = r - 3.dp.toPx(),
                 center = center,
+            )
+            // Reflejo blanco interior superior (inset glass sheen)
+            drawCircle(
+                brush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.White.copy(alpha = 0.48f),
+                        0.45f to Color.Transparent,
+                        1.0f to AquaCyanSoft.copy(alpha = 0.20f),
+                    ),
+                    startY = center.y - r + 3.dp.toPx(),
+                    endY = center.y + r - 3.dp.toPx(),
+                ),
+                radius = r - 4.2.dp.toPx(),
+                center = center,
+                style = Stroke(width = 1.0.dp.toPx()),
             )
             rotate(degrees = ringDeg, pivot = center) {
                 drawCircle(
                     brush = Brush.sweepGradient(
                         colorStops = arrayOf(
-                            0.0f to NovaVioletSoft.copy(alpha = if (active) 1f else 0.82f),
-                            0.28f to NovaViolet.copy(alpha = if (active) 0.95f else 0.66f),
-                            0.55f to AquaCyan.copy(alpha = if (active) 1f else 0.86f),
-                            0.82f to AquaCyanSoft.copy(alpha = if (active) 0.96f else 0.78f),
-                            1.0f to NovaVioletSoft.copy(alpha = if (active) 1f else 0.82f),
+                            0.0f to NovaVioletSoft.copy(alpha = if (active) 1f else 0.84f),
+                            0.28f to violetGlow.copy(alpha = if (active) 0.96f else 0.68f),
+                            0.55f to cyanGlow.copy(alpha = if (active) 1f else 0.88f),
+                            0.82f to AquaCyanSoft.copy(alpha = if (active) 0.96f else 0.80f),
+                            1.0f to NovaVioletSoft.copy(alpha = if (active) 1f else 0.84f),
                         ),
                         center = center,
                     ),
                     radius = r - 3.dp.toPx(),
                     center = center,
-                    style = Stroke(width = if (active) 2.2.dp.toPx() else 1.65.dp.toPx()),
+                    style = Stroke(width = if (active) 2.2.dp.toPx() else 1.6.dp.toPx()),
                 )
             }
         }
@@ -856,8 +883,12 @@ fun SongRow(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                     modifier = Modifier
-                        .background(FrostedGlassMenu)
-                        .animatedLiquidGlassBorder(RoundedCornerShape(14.dp), widthDp = 1.2.dp, durationSec = 4.8f, alphaScale = 1.0f),
+                        .kalinLiquidGlassSurface(
+                            shape = RoundedCornerShape(16.dp),
+                            tier = LiquidGlassTier.HERO,
+                            tintColor = FrostedGlassMenu.copy(alpha = 0.78f),
+                            elevation = 16.dp,
+                        ),
                 ) {
                     DropdownMenuItem(
                         text = { Text("Reproducir ahora", color = Color.White) },
@@ -952,18 +983,12 @@ fun EmptyStateCard(
     onAction: (() -> Unit)? = null,
 ) {
     val cardShape = RoundedCornerShape(24.dp)
-    Surface(
+    KalinLiquidGlass(
         shape = cardShape,
-        color = FrostedGlass,
-        modifier = modifier
-            .fillMaxWidth()
-            .glassMeshFinish(
-                shape = cardShape,
-                cornerRadiusDp = 24.dp,
-                highlightAlpha = 0.13f,
-                rimAlpha = 0.28f,
-            )
-            .animatedLiquidGlassBorder(cardShape, widthDp = 1.2.dp, durationSec = 5.6f, alphaScale = 0.95f),
+        tier = LiquidGlassTier.CARD,
+        elevation = 8.dp,
+        rimAlpha = 0.96f,
+        modifier = modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier.padding(24.dp),

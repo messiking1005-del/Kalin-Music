@@ -22,6 +22,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
+import com.kalin.music.data.db.ThemeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -56,27 +57,41 @@ fun rememberArtworkPalette(
     artworkUri: String?,
     enabled: Boolean,
     fallbackAccentHex: Long? = null,
+    themeMode: ThemeMode = ThemeMode.OBSIDIAN,
 ): ArtworkPalette {
     val context = LocalContext.current
-    var rawPalette by remember { mutableStateOf(ArtworkPalette.Default) }
+    val baseSpec = remember(themeMode) { themePaletteFor(themeMode) }
+    val themeDefault = remember(baseSpec) {
+        ArtworkPalette(
+            primary = baseSpec.accentA,
+            secondary = baseSpec.accentB,
+            softPrimary = baseSpec.softA,
+            softSecondary = baseSpec.softB,
+            deepPrimary = baseSpec.deepA,
+            deepSecondary = baseSpec.deepB,
+            isFromArtwork = false,
+        )
+    }
+    var rawPalette by remember { mutableStateOf(themeDefault) }
 
-    LaunchedEffect(artworkUri, enabled, fallbackAccentHex) {
+    LaunchedEffect(artworkUri, enabled, fallbackAccentHex, themeMode) {
         if (!enabled) {
-            rawPalette = ArtworkPalette.Default
+            rawPalette = themeDefault
             return@LaunchedEffect
         }
         val uri = artworkUri?.trim().orEmpty()
         if (uri.isEmpty()) {
-            rawPalette = fallbackPalette(fallbackAccentHex)
+            rawPalette = fallbackPalette(fallbackAccentHex, themeDefault)
             return@LaunchedEffect
         }
-        artworkPaletteCache[uri]?.let { cached ->
+        val cacheKey = "${themeMode.name}|$uri"
+        artworkPaletteCache[cacheKey]?.let { cached ->
             rawPalette = cached
             return@LaunchedEffect
         }
-        val extracted = extractPaletteFromUri(context.applicationContext, uri)
-            ?: fallbackPalette(fallbackAccentHex)
-        artworkPaletteCache[uri] = extracted
+        val extracted = extractPaletteFromUri(context.applicationContext, uri, baseSpec)
+            ?: fallbackPalette(fallbackAccentHex, themeDefault)
+        artworkPaletteCache[cacheKey] = extracted
         rawPalette = extracted
     }
 
@@ -99,22 +114,26 @@ fun rememberArtworkPalette(
     )
 }
 
-private fun fallbackPalette(accentHex: Long?): ArtworkPalette {
-    if (accentHex == null) return ArtworkPalette.Default
+private fun fallbackPalette(accentHex: Long?, themeDefault: ArtworkPalette): ArtworkPalette {
+    if (accentHex == null) return themeDefault
     val accent = Color(accentHex)
-    val blended = keepRichDarkAccent(accent, NovaViolet, 0.58f)
+    val blended = keepRichDarkAccent(accent, themeDefault.primary, 0.45f)
     return ArtworkPalette(
         primary = blended,
-        secondary = lerp(AquaCyan, accent, 0.25f),
+        secondary = lerp(themeDefault.secondary, accent, 0.22f),
         softPrimary = lerp(blended, Color.White, 0.36f),
-        softSecondary = lerp(AquaCyanSoft, accent, 0.20f),
-        deepPrimary = lerp(MidnightBlue, blended, 0.34f),
-        deepSecondary = lerp(MidnightDeep, AquaCyanDeep, 0.72f),
+        softSecondary = lerp(themeDefault.softSecondary, accent, 0.18f),
+        deepPrimary = lerp(themeDefault.deepPrimary, blended, 0.34f),
+        deepSecondary = themeDefault.deepSecondary,
         isFromArtwork = false,
     )
 }
 
-private suspend fun extractPaletteFromUri(context: Context, uri: String): ArtworkPalette? =
+private suspend fun extractPaletteFromUri(
+    context: Context,
+    uri: String,
+    baseSpec: ThemePaletteSpec,
+): ArtworkPalette? =
     withContext(Dispatchers.IO) {
         runCatching {
             val loader = SingletonImageLoader.get(context)
@@ -147,12 +166,12 @@ private suspend fun extractPaletteFromUri(context: Context, uri: String): Artwor
             val rawPrimary = Color(primaryRgb)
             val rawSecondary = Color(secondaryRgb)
 
-            // Mezcla equilibrada (65% portada + 35% identidad Midnight) para evitar tonos sucios
-            val tunedPrimary = keepRichDarkAccent(rawPrimary, NovaViolet, 0.68f)
+            // Mezcla equilibrada con la identidad del tema seleccionado
+            val tunedPrimary = keepRichDarkAccent(rawPrimary, baseSpec.accentA, 0.56f)
             val tunedSecondary = keepRichDarkAccent(
-                if (secondaryRgb == primaryRgb) lerp(rawPrimary, AquaCyan, 0.45f) else rawSecondary,
-                AquaCyan,
-                0.65f,
+                if (secondaryRgb == primaryRgb) lerp(rawPrimary, baseSpec.accentB, 0.48f) else rawSecondary,
+                baseSpec.accentB,
+                0.56f,
             )
 
             ArtworkPalette(
@@ -160,8 +179,8 @@ private suspend fun extractPaletteFromUri(context: Context, uri: String): Artwor
                 secondary = tunedSecondary,
                 softPrimary = lerp(tunedPrimary, Color.White, 0.38f),
                 softSecondary = lerp(tunedSecondary, Color.White, 0.38f),
-                deepPrimary = lerp(MidnightLyricsBase, tunedPrimary, 0.34f),
-                deepSecondary = lerp(MidnightLyricsBase, tunedSecondary, 0.32f),
+                deepPrimary = lerp(baseSpec.deepBaseColor, tunedPrimary, 0.36f),
+                deepSecondary = lerp(baseSpec.deepBaseColor, tunedSecondary, 0.34f),
                 isFromArtwork = true,
             )
         }.getOrNull()

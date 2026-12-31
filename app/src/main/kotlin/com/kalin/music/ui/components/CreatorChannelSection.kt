@@ -98,37 +98,23 @@ fun CreatorChannelSection(
             onAction = { onOpenChannel(channel.channelUrl) },
         )
 
-        // Tarjeta de perfil estilo Liquid Glass (AQUA NOVA – MIDNIGHT)
-        Box(
+        // Tarjeta de perfil estilo Liquid Glass real
+        KalinLiquidGlass(
+            shape = cardShape,
+            tier = LiquidGlassTier.HERO,
+            elevation = 14.dp,
+            rimAlpha = 1.04f,
+            onClick = { onOpenChannel(channel.channelUrl) },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .scale(cardScale)
-                .clip(cardShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            Color(0xD9000C3B),
-                            Color(0xA629004A),
-                            Color(0x99004558),
-                        )
-                    )
-                )
-                .animatedLiquidGlassBorder(
-                    shape = cardShape,
-                    widthDp = 1.4.dp,
-                    durationSec = 5.4f,
-                    alphaScale = 1.0f,
-                )
-                .clickable(
-                    interactionSource = cardInteraction,
-                    indication = null,
-                    onClick = { onOpenChannel(channel.channelUrl) },
-                )
-                .padding(16.dp)
                 .testTag("creator_channel_card"),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),

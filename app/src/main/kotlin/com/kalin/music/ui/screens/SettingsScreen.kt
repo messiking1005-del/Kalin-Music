@@ -63,6 +63,8 @@ import com.kalin.music.data.db.ThemeMode
 import com.kalin.music.data.prefs.UserSettings
 import com.kalin.music.ui.components.AnimatedGlowIconBadge
 import com.kalin.music.ui.components.GlowingOutlinedText
+import com.kalin.music.ui.components.KalinLiquidGlass
+import com.kalin.music.ui.components.LiquidGlassTier
 import com.kalin.music.ui.components.formatBytes
 import com.kalin.music.ui.components.animatedLiquidGlassBorder
 import com.kalin.music.ui.components.glassMeshFinish
@@ -88,6 +90,7 @@ fun SettingsScreen(
     onSetShowAudioBadges: (Boolean) -> Unit,
     onSetTransitionStyle: (ScreenTransitionStyle) -> Unit,
     onSetVisualStyle: (AppVisualStyle) -> Unit,
+    onSetLiquidGlassEffectsEnabled: (Boolean) -> Unit = {},
     onSetSkipSilence: (Boolean) -> Unit,
     onSetCrossfadeSeconds: (Int) -> Unit,
     onSetLoudnessNormalize: (Boolean) -> Unit,
@@ -145,18 +148,34 @@ fun SettingsScreen(
         // 1. Apariencia y brillo
         item {
             SettingsCard(title = "Apariencia y brillo", icon = Icons.Rounded.Palette) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     ThemeMode.entries.forEach { mode ->
-                        val label = when (mode) {
-                            ThemeMode.OBSIDIAN -> "Aqua Nova"
-                            ThemeMode.PURE_BLACK -> "Midnight"
-                            ThemeMode.SYSTEM -> "Sistema"
-                        }
+                        val spec = com.kalin.music.ui.theme.themePaletteFor(mode)
                         val selected = settings.themeMode == mode
                         FilterChip(
                             selected = selected,
                             onClick = { onSetThemeMode(mode) },
-                            label = { Text(label) },
+                            leadingIcon = {
+                                androidx.compose.foundation.layout.Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(
+                                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                                listOf(spec.baseColor, spec.accentB, spec.accentA)
+                                            )
+                                        )
+                                        .border(
+                                            width = 0.8.dp,
+                                            color = Color.White.copy(alpha = 0.65f),
+                                            shape = androidx.compose.foundation.shape.CircleShape,
+                                        ),
+                                )
+                            },
+                            label = { Text(mode.label) },
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = Color(0x30FFFFFF),
                                 labelColor = Color.White,
@@ -225,6 +244,12 @@ fun SettingsScreen(
                         }
                     }
                 }
+                SettingsToggleRow(
+                    title = "Desenfoque y refracción Liquid Glass",
+                    subtitle = "Cristal líquido con desenfoque nativo y refracción AGSL. Desactívalo para mayor fluidez y ahorro de batería.",
+                    checked = settings.liquidGlassEffectsEnabled,
+                    onCheckedChange = onSetLiquidGlassEffectsEnabled,
+                )
                 SettingsToggleRow(
                     title = "Color dinámico por pista",
                     subtitle = "Adapta pequeños detalles visuales al estilo de cada canción",
@@ -562,22 +587,19 @@ private fun SettingsCard(
     content: @Composable () -> Unit,
 ) {
     val cardShape = RoundedCornerShape(24.dp)
-    Surface(
+    KalinLiquidGlass(
         shape = cardShape,
-        color = FrostedGlass,
+        tier = LiquidGlassTier.CARD,
+        elevation = 8.dp,
+        rimAlpha = 0.92f,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .glassMeshFinish(
-                shape = cardShape,
-                cornerRadiusDp = 24.dp,
-                highlightAlpha = 0.13f,
-                rimAlpha = 0.28f,
-            )
-            .animatedLiquidGlassBorder(cardShape, widthDp = 1.2.dp, durationSec = 5.6f, alphaScale = 0.95f),
+            .padding(horizontal = 20.dp),
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

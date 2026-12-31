@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -64,6 +65,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kalin.music.data.db.LibraryFilter
 import com.kalin.music.data.db.SongEntity
@@ -75,10 +79,14 @@ import com.kalin.music.ui.components.FloatingMiniPlayer
 import com.kalin.music.ui.components.FloatingPillNavBar
 import com.kalin.music.ui.components.FullScreenPlayerTransition
 import com.kalin.music.ui.components.ImportPlaylistDialog
+import com.kalin.music.ui.components.LiquidGlassConfig
+import com.kalin.music.ui.components.LiquidGlassTier
 import com.kalin.music.ui.components.LocalAmbientClock
 import com.kalin.music.ui.components.LocalGlowIntensity
+import com.kalin.music.ui.components.LocalLiquidGlassConfig
 import com.kalin.music.ui.components.LocalTextOutlineEnabled
 import com.kalin.music.ui.components.LocalVisualStyle
+import com.kalin.music.ui.components.kalinLiquidGlassSurface
 import com.kalin.music.ui.components.PlaylistEditorDialog
 import com.kalin.music.ui.components.ScreenTransitionContainer
 import com.kalin.music.ui.components.SleepTimerDialog
@@ -150,8 +158,6 @@ private fun KalinRoot(viewModel: KalinViewModel) {
     val importPlaylistError by viewModel.importPlaylistError.collectAsStateWithLifecycle()
     val dislikedSongIds by viewModel.dislikedSongIds.collectAsStateWithLifecycle()
     val downloadedSongIds by viewModel.downloadedSongIds.collectAsStateWithLifecycle()
-    val isVideoMode by viewModel.isVideoMode.collectAsStateWithLifecycle()
-    val isSearchingVideo by viewModel.isSearchingVideo.collectAsStateWithLifecycle()
     val downloadingPlaylistId by viewModel.downloadingPlaylistId.collectAsStateWithLifecycle()
     val playlistDownloadProgress by viewModel.playlistDownloadProgress.collectAsStateWithLifecycle()
     val playlistDownloadStatus by viewModel.playlistDownloadStatus.collectAsStateWithLifecycle()
@@ -165,7 +171,6 @@ private fun KalinRoot(viewModel: KalinViewModel) {
     var showImportPlaylist by remember { mutableStateOf(false) }
     var pendingPlaylistSong by remember { mutableStateOf<SongEntity?>(null) }
     var showSleepTimer by remember { mutableStateOf(false) }
-    var videoSlotBounds by remember { mutableStateOf<Rect?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -255,14 +260,47 @@ private fun KalinRoot(viewModel: KalinViewModel) {
         artworkUri = playback.currentSong?.artworkUri,
         enabled = settings.dynamicAccent,
         fallbackAccentHex = playback.currentSong?.accentHex,
+        themeMode = settings.themeMode,
     )
     val accent = if (settings.dynamicAccent && playback.currentSong != null) {
         artworkPalette.secondary
-    } else ElectricCyan
+    } else artworkPalette.secondary
 
     val bottomPadding = if (playback.currentSong != null) 182.dp else 108.dp
 
-    val ambientClock = rememberAmbientClockState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val powerManager = remember(context) { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
+    var isAppVisible by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+    var isPowerSave by remember {
+        mutableStateOf(powerManager?.isPowerSaveMode == true)
+    }
+    DisposableEffect(lifecycleOwner, powerManager) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
+                    isAppVisible = true
+                    isPowerSave = powerManager?.isPowerSaveMode == true
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    isAppVisible = false
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val liquidGlassConfig = remember(settings.liquidGlassEffectsEnabled, isPowerSave, isAppVisible) {
+        LiquidGlassConfig(
+            blurRefractionEnabled = settings.liquidGlassEffectsEnabled,
+            isPowerSave = isPowerSave,
+            isAppVisible = isAppVisible,
+        )
+    }
+    val ambientClock = rememberAmbientClockState(isActive = liquidGlassConfig.animateHighlights)
 
     KalinMusicTheme(themeMode = settings.themeMode, accentColor = accent) {
         CompositionLocalProvider(
@@ -271,51 +309,17 @@ private fun KalinRoot(viewModel: KalinViewModel) {
             LocalTextOutlineEnabled provides settings.textOutlineEnabled,
             LocalVisualStyle provides settings.visualStyle,
             LocalArtworkPalette provides artworkPalette,
+            LocalLiquidGlassConfig provides liquidGlassConfig,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                // Reproductor oficial YouTube IFrame API (audio en segundo plano O video oficial visible sin reiniciar)
-                val density = LocalDensity.current
-                val currentIsYt = playback.currentSong?.let { YouTubeMusicClient.extractVideoId(it.uri) != null } == true
-                val activeVideoBounds = videoSlotBounds?.takeIf {
-                    isVideoMode && showPlayerSheet && currentIsYt &&
-                        playback.errorMessage == null &&
-                        it.width > 10f && it.height > 10f
-                }
-                val webViewModifier = if (activeVideoBounds != null) {
-                    val wDp = with(density) { activeVideoBounds.width.toDp() }
-                    val hDp = with(density) { activeVideoBounds.height.toDp() }
-                    Modifier
-                        .zIndex(25f)
-                        .offset {
-                            IntOffset(
-                                activeVideoBounds.left.roundToInt(),
-                                activeVideoBounds.top.roundToInt(),
-                            )
-                        }
-                        .size(width = wDp, height = hDp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .alpha(1f)
-                } else {
-                    Modifier
-                        .zIndex(0f)
-                        .size(240.dp)
-                        .alpha(0.01f)
-                }
-                val isVideoOverlayVisible = activeVideoBounds != null
+                // Motor oficial YouTube IFrame API (solo audio en segundo plano)
                 AndroidView(
                     factory = { ctx -> viewModel.playbackController.attachYouTubeWebView(ctx) },
-                    update = { wv ->
-                        val prevVisible = wv.tag as? Boolean
-                        if (prevVisible != isVideoOverlayVisible) {
-                            wv.tag = isVideoOverlayVisible
-                            wv.onResume()
-                            wv.resumeTimers()
-                            wv.requestLayout()
-                            wv.invalidate()
-                        }
-                    },
                     onRelease = { wv -> (wv.parent as? ViewGroup)?.removeView(wv) },
-                    modifier = webViewModifier,
+                    modifier = Modifier
+                        .zIndex(0f)
+                        .size(240.dp)
+                        .alpha(0.01f),
                 )
 
                 // Fondo Liquid Glass animado continuo detrás de TODAS las pantallas
@@ -331,17 +335,17 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                             val snackShape = RoundedCornerShape(18.dp)
                             Snackbar(
                                 shape = snackShape,
-                                containerColor = FrostedGlassMenu,
+                                containerColor = Color.Transparent,
                                 contentColor = Color.White,
                                 actionContentColor = AquaCyanSoft,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
-                                    .animatedLiquidGlassBorder(
+                                    .kalinLiquidGlassSurface(
                                         shape = snackShape,
-                                        widthDp = 1.25.dp,
-                                        durationSec = 4.8f,
-                                        alphaScale = 1.0f,
+                                        tier = LiquidGlassTier.HERO,
+                                        tintColor = FrostedGlassMenu.copy(alpha = 0.72f),
+                                        elevation = 16.dp,
                                     ),
                             ) {
                                 Text(data.visuals.message, color = Color.White)
@@ -508,6 +512,7 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                     onSetShowAudioBadges = viewModel::setShowAudioBadges,
                                     onSetTransitionStyle = viewModel::setTransitionStyle,
                                     onSetVisualStyle = viewModel::setVisualStyle,
+                                    onSetLiquidGlassEffectsEnabled = viewModel::setLiquidGlassEffectsEnabled,
                                     onSetSkipSilence = viewModel::setSkipSilence,
                                     onSetCrossfadeSeconds = viewModel::setCrossfadeSeconds,
                                     onSetLoudnessNormalize = viewModel::setLoudnessNormalize,
@@ -624,7 +629,6 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                             selectedStyle = settings.transitionStyle,
                         ) {
                             BackHandler {
-                                videoSlotBounds = null
                                 showPlayerSheet = false
                             }
                             val currentSong = playback.currentSong
@@ -635,12 +639,9 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                 lyricsFontSizeSp = settings.lyricsFontSizeSp,
                                 vinylModeDefault = settings.vinylModeDefault,
                                 isFetchingLyrics = isFetchingLyrics,
-                                isVideoMode = isVideoMode,
-                                isSearchingVideo = isSearchingVideo,
                                 isDownloaded = currentSong?.id in downloadedSongIds,
                                 isDisliked = currentSong?.id in dislikedSongIds,
                                 onDismiss = {
-                                    videoSlotBounds = null
                                     showPlayerSheet = false
                                 },
                                 onTogglePlay = viewModel.playbackController::togglePlayPause,
@@ -666,8 +667,6 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                     }
                                 },
                                 onRevertToOriginal = viewModel::revertToOriginal,
-                                onToggleVideoMode = viewModel::toggleVideoMode,
-                                onSetVideoMode = viewModel::setVideoMode,
                                 onAddToPlaylist = { pendingPlaylistSong = it },
                                 onStartRadio = viewModel::startRadioForSong,
                                 onPlayNext = viewModel::playNextInQueue,
@@ -675,21 +674,18 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                 onDownloadSong = viewModel::downloadSong,
                                 onRemoveFromCache = viewModel::removeFromCache,
                                 onOpenAlbum = { album ->
-                                    videoSlotBounds = null
                                     showPlayerSheet = false
                                     viewModel.setSearchOnlineMode(true)
                                     viewModel.searchOnline(album)
                                     currentTab = TopTab.SEARCH
                                 },
                                 onOpenArtist = { artist ->
-                                    videoSlotBounds = null
                                     showPlayerSheet = false
                                     viewModel.setSearchOnlineMode(true)
                                     viewModel.searchOnline(artist)
                                     currentTab = TopTab.SEARCH
                                 },
                                 onOpenEqualizer = {
-                                    videoSlotBounds = null
                                     showPlayerSheet = false
                                     showEqualizer = true
                                 },
@@ -706,7 +702,6 @@ private fun KalinRoot(viewModel: KalinViewModel) {
                                 onPlayQueueItem = { song -> viewModel.playSong(song, playback.queue) },
                                 onMoveQueueItem = viewModel.playbackController::moveQueueItem,
                                 onRemoveQueueItem = viewModel.playbackController::removeFromQueue,
-                                onVideoSlotBoundsChanged = { bounds -> videoSlotBounds = bounds },
                                 bookmarks = bookmarks,
                                 onAddBookmark = viewModel::addSongBookmark,
                                 onRemoveBookmark = viewModel::removeSongBookmark,

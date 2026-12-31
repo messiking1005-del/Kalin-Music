@@ -30,13 +30,11 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.HeartBroken
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -81,7 +79,6 @@ import kotlin.math.pow
 @Composable
 fun SongActionsMenuDialog(
     song: SongEntity,
-    isVideoMode: Boolean,
     isDownloaded: Boolean,
     isDisliked: Boolean,
     onDismiss: () -> Unit,
@@ -89,7 +86,6 @@ fun SongActionsMenuDialog(
     onDislike: () -> Unit,
     onShare: () -> Unit,
     onRevertToOriginal: () -> Unit,
-    onToggleVideoMode: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onStartRadio: () -> Unit,
     onPlayNext: () -> Unit,
@@ -120,9 +116,12 @@ fun SongActionsMenuDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(
+        KalinLiquidGlass(
             shape = shape,
-            color = FrostedGlassMenu,
+            tier = LiquidGlassTier.HERO,
+            tintColor = FrostedGlassMenu.copy(alpha = 0.72f),
+            elevation = 28.dp,
+            rimAlpha = 1.08f,
             modifier = Modifier
                 .fillMaxWidth(0.86f)
                 .heightIn(max = 640.dp)
@@ -132,27 +131,10 @@ fun SongActionsMenuDialog(
                     scaleX = s
                     scaleY = s
                     alpha = p
-                }
-                .shadow(
-                    elevation = 28.dp,
-                    shape = shape,
-                    ambientColor = MidnightLyricsBase,
-                    spotColor = NovaViolet.copy(alpha = 0.45f),
-                )
-                .animatedLiquidGlassBorder(
-                    shape = shape,
-                    widthDp = 1.35.dp,
-                    durationSec = 4.6f,
-                    alphaScale = 1.05f,
-                ),
+                },
         ) {
             Column(
                 modifier = Modifier
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xEE000C3B), Color(0xEE050621))
-                        )
-                    )
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 12.dp),
             ) {
@@ -196,12 +178,6 @@ fun SongActionsMenuDialog(
                     label = "Revertir al original",
                     onClick = { onRevertToOriginal(); onDismiss() },
                     testTag = "song_menu_revert",
-                )
-                SongMenuItem(
-                    icon = if (isVideoMode) Icons.Rounded.MusicNote else Icons.Rounded.Videocam,
-                    label = if (isVideoMode) "Convertir a audio" else "Convertir a video",
-                    onClick = { onToggleVideoMode(); onDismiss() },
-                    testTag = "song_menu_video",
                 )
 
                 MenuDivider()
@@ -400,15 +376,16 @@ fun SongInfoDialog(
     val shape = RoundedCornerShape(26.dp)
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
+        KalinLiquidGlass(
             shape = shape,
-            color = FrostedGlassMenu,
-            modifier = Modifier
-                .fillMaxWidth()
-                .animatedLiquidGlassBorder(shape, widthDp = 1.3.dp, durationSec = 4.8f, alphaScale = 1.0f),
+            tier = LiquidGlassTier.HERO,
+            tintColor = FrostedGlassMenu.copy(alpha = 0.74f),
+            elevation = 24.dp,
+            rimAlpha = 1.05f,
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                modifier = Modifier.padding(22.dp),
+                modifier = Modifier.fillMaxWidth().padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
@@ -483,15 +460,16 @@ fun LyricsOffsetDialog(
 ) {
     val shape = RoundedCornerShape(26.dp)
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
+        KalinLiquidGlass(
             shape = shape,
-            color = FrostedGlassMenu,
-            modifier = Modifier
-                .fillMaxWidth()
-                .animatedLiquidGlassBorder(shape, widthDp = 1.3.dp, durationSec = 4.8f, alphaScale = 1.0f),
+            tier = LiquidGlassTier.HERO,
+            tintColor = FrostedGlassMenu.copy(alpha = 0.74f),
+            elevation = 24.dp,
+            rimAlpha = 1.05f,
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                modifier = Modifier.padding(22.dp),
+                modifier = Modifier.fillMaxWidth().padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
